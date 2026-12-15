@@ -1,5 +1,5 @@
-const assert=require('node:assert/strict')
-let js=require('fs').readFileSync('index.html','utf8').split('<script>')[1].split('</script>')[0]
+﻿const assert=require('node:assert/strict')
+let js=require('fs').readFileSync('index.html','utf8').split('<script type="module">')[1].split('</script>')[0]
 new Function(js)
 eval(js.split('const el=id')[0]+js.slice(js.indexOf('const blank='),js.indexOf('function persist'))+js.slice(js.indexOf('function scene'),js.indexOf('function topo'))+`
 let D;scene();const result=compute(D,0,50,10,1)
@@ -17,3 +17,4 @@ let res=refine(pairs,roads,field(pix,w,w),w,w);console.log(res);assert(res.ok)
 let f=fit(pairs,res.delta);assert(gap(f.world([.5,.5]),[500,500])<2);assert.throws(()=>fit([pairs[0],pairs[0]]))
 console.log('OK')
 `)
+

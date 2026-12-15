@@ -26,7 +26,7 @@ dialog{background:#091423;color:white;border:1px solid #314761;border-radius:22p
 @media(max-height:750px){main{gap:9px}.stage{min-height:145px}.dial{width:147px}.checks button{min-height:48px;padding:9px 0}.map{min-height:180px}.cta{min-height:64px}}
 </style>
 <main id="root"></main><dialog id="modal"></dialog><div id="guard" hidden><button class="hold" id="unlock">Pluie · Maintenir 1,2 s pour ouvrir</button></div><div role="status" id="msg" hidden></div><input hidden type="file" id="file" accept="image/*">
-<script>// OrientaPilot • moteur autonome. Coordonnées métriques Lambert 93 (France métropolitaine).
+<script type="module">// OrientaPilot • moteur autonome. Coordonnées métriques Lambert 93 (France métropolitaine).
 const rad=Math.PI/180,ecc=.081819191042816,n=.725607765053267, C=11754255.426096
 function lambert(lat,lon){
  let s=Math.sin(lat*rad),r=C*Math.exp(-n*(Math.atanh(s)-ecc*Math.atanh(ecc*s))),a=n*(lon-3)*rad
@@ -198,7 +198,7 @@ function watchTest(){
  click('confirm',()=>{sessionStorage.setItem('OP5-watch','1');modal.close();landing()});click('disable',()=>{sessionStorage.removeItem('OP5-watch');modal.close();landing()})
 }
 const flag=()=>demo?'<span class="demo">ESSAI FICTIF</span>':'<span class="tag">Terrain</span>'
-function top(t){return '<header>'+btn('back','‹ '+t)+flag()+'</header>'}
+function heading5(t){return '<header>'+btn('back','‹ '+t)+flag()+'</header>'}
 function renderNet(path=[],cursor=null,all=false){
  let points=D.points, height=demo?440:D.ratio*400
  let xy=p=>p.map(x=>x*400),pos=i=>xy(points[i].uv).join(',')
@@ -227,7 +227,7 @@ function drawBase(){
 function picker(prepare=false){
  mode='pick'
  if(!prepare&&D.pairs.length){let f=alignment();center=degrees(f?f.world(pairPoint):D.pairs[0].slice(2))}
- root.innerHTML=top(prepare?'Accueil':'Photo')+'<h2>'+(prepare?'Préparer les axes':'Vise le même carrefour')+'</h2><p>Fais glisser la carte IGN sous la cible. Zoome pour placer le centre précisément.</p><div id="base" style="min-height:300px;position:relative;overflow:hidden;flex:1;touch-action:none;background:#23374c;border-radius:16px"></div><div class="row">'+btn('less','−')+btn('here','Ma position')+btn('plus','+')+'</div><p id="coord"></p>'+btn('pair',prepare?'Charger les axes · 8 km':D.pairs.length===2?'Mesurer l’écart':'Valider le repère '+(D.pairs.length+1),'cta')+'<p id="roadStatus">Réseau via Overpass · © OpenStreetMap contributors. Seule la zone géographique est demandée.</p>'
+ root.innerHTML=heading5(prepare?'Accueil':'Photo')+'<h2>'+(prepare?'Préparer les axes':'Vise le même carrefour')+'</h2><p>Fais glisser la carte IGN sous la cible. Zoome pour placer le centre précisément.</p><div id="base" style="min-height:300px;position:relative;overflow:hidden;flex:1;touch-action:none;background:#23374c;border-radius:16px"></div><div class="row">'+btn('less','−')+btn('here','Ma position')+btn('plus','+')+'</div><p id="coord"></p>'+btn('pair',prepare?'Charger les axes · 8 km':D.pairs.length===2?'Mesurer l’écart':'Valider le repère '+(D.pairs.length+1),'cta')+'<p id="roadStatus">Réseau via Overpass · © OpenStreetMap contributors. Seule la zone géographique est demandée.</p>'
  let m=el('base'),p0
  function paint(){drawBase();el('coord').textContent=center.map(v=>v.toFixed(6)).join('  ·  ')+'  /  zoom '+level}
  m.onpointerdown=e=>{m.setPointerCapture(e.pointerId);p0=[e.clientX,e.clientY,...projectLL(center)]}
@@ -236,7 +236,7 @@ function picker(prepare=false){
  click('less',()=>{level=Math.max(9,level-1);paint()});click('plus',()=>{level=Math.min(18,level+1);paint()})
  click('here',()=>navigator.geolocation.getCurrentPosition(p=>{center=[p.coords.latitude,p.coords.longitude];level=16;if(el('base'))paint()},()=>flash('Position indisponible'),{enableHighAccuracy:true}))
  click('back',()=>prepare?landing():edit())
- click('coord',()=>{let q=prompt('Latitude longitude, décimales avec point',center.join(' '));if(!q)return;let a=q.trim().split(/[,; ]+/).map(Number);if(a.length===2&&a[0]>41&&a[0]<52&&a[1]>-6&&a[1]<10){center=a;paint()}})
+ el('coord').title='Saisir les coordonnées';click('coord',()=>{let q=prompt('Latitude longitude, décimales avec point',center.join(' '));if(!q)return;let a=q.trim().split(/[,; ]+/).map(Number);if(a.length===2&&a[0]>41&&a[0]<52&&a[1]>-6&&a[1]<10){center=a;paint()}})
  click('pair',async()=>{
  if(prepare){el('pair').disabled=true;el('roadStatus').textContent='Chargement…';await fetchRoads(center);if(el('pair')){el('pair').disabled=false;el('roadStatus').textContent=roadNote}return}
  const q=[...pairPoint,...lambert(...center)],next=D.pairs.slice(0,2).concat([q])
@@ -272,7 +272,7 @@ function edit(){
  if(!demo&&!f)tool='match'
  const options=f?{start:'Départ',pin:'Balise',bend:'Virage',road:'Chemin',wood:'Forêt',match:'Contrôle'}:{match:'Calage'}
  const hints={start:'Place le départ commun à l’arrivée.',pin:'Touche le centre de la balise. Touche un poste existant pour le modifier.',bend:'Ajoute les virages et bifurcations avant de relier les points.',road:'Relie deux points successifs par chemin autorisé. Retouche le dernier pour arrêter.',wood:'Relie les points traversables en forêt. Temps × 1,6. Aucun obstacle détecté automatiquement.',match:f?'Facultatif · choisis un troisième carrefour indépendant pour mesurer l’erreur.':D.pairs.length?'2 / 2 · Choisis un carrefour éloigné du premier.':'1 / 2 · Touche un carrefour net sur la photo prise bien à plat.'}
- root.innerHTML=top('Accueil')+'<h1>Vérifier la carte</h1>'+(demo?'<div class="map">'+renderNet([],null,true)+'</div><div class="line"><h2>5 balises</h2><span class="demo">Circuit fictif</span></div><p>Les points violets sont les balises. Les petits points matérialisent les changements de direction.</p>':'<p id="hint">'+hints[tool]+'</p><div class="viewport" id="port"><div id="chart"><img id="photo"><svg id="ink" viewBox="0 0 400 '+D.ratio*400+'"></svg></div></div><div class="row">'+btn('out','−')+btn('in','+')+btn('undo','Annuler')+btn('change','Photo')+'</div><div class="chip">'+Object.entries(options).map(([k,t])=>btn('opt'+k,t,tool===k?'active':'')).join('')+'</div>'+(f?'<div class="line"><b>'+D.points.filter(p=>p.value).length+' balises · '+D.links.length+' liens</b>'+btn('improve','Affiner les axes')+'</div><p>'+(D.adjust?'Correction appliquée':'2 repères · '+Math.round(f.dist)+' m entre eux')+' · '+(D.pairs[2]?'contrôle à '+Math.round(f.errors[2])+' m':'précision non vérifiée')+'</p><div class="row">'+btn('layer',overlay?'Masquer les axes':'Voir les axes')+btn('clear','Recaler')+'</div>':''))+
+ root.innerHTML=heading5('Accueil')+'<h1>Vérifier la carte</h1>'+(demo?'<div class="map">'+renderNet([],null,true)+'</div><div class="line"><h2>5 balises</h2><span class="demo">Circuit fictif</span></div><p>Les points violets sont les balises. Les petits points matérialisent les changements de direction.</p>':'<p id="hint">'+hints[tool]+'</p><div class="viewport" id="port"><div id="chart"><img id="photo"><svg id="ink" viewBox="0 0 400 '+D.ratio*400+'"></svg></div></div><div class="row">'+btn('out','−')+btn('in','+')+btn('undo','Annuler')+btn('change','Photo')+'</div><div class="chip">'+Object.entries(options).map(([k,t])=>btn('opt'+k,t,tool===k?'active':'')).join('')+'</div>'+(f?'<div class="line"><b>'+D.points.filter(p=>p.value).length+' balises · '+D.links.length+' liens</b>'+btn('improve','Affiner les axes')+'</div><p>'+(D.adjust?'Correction appliquée':'2 repères · '+Math.round(f.dist)+' m entre eux')+' · '+(D.pairs[2]?'contrôle à '+Math.round(f.errors[2])+' m':'précision non vérifiée')+'</p><div class="row">'+btn('layer',overlay?'Masquer les axes':'Voir les axes')+btn('clear','Recaler')+'</div>':''))+
  btn('continue','Vérifier le circuit','cta')
  click('back',landing);click('continue',()=>{if(!demo&&(!f||!D.points.length||!D.links.length))return flash('Place le départ, les balises puis relie-les.');if(f&&f.errors[2]>25)return flash('Écart supérieur à 25 m. Recale la photo.');settings()})
  if(demo)return
@@ -334,7 +334,7 @@ const fmt=m=>{let v=Math.ceil(Math.abs(m));return (m<0?'−':'')+Math.floor(v/60
 function planNow(home=false){return compute(D,D.at,left()-D.spare,D.pace,D.stop,home)}
 function settings(){
  mode='plan';document.body.className='';origin=null
- root.innerHTML=top('Carte')+'<h1>Plan de course</h1><div class="panel"><div class="row"><label>Durée · min<input id="duration" type="number" value="'+D.duration+'"></label><label>Marge · min<input id="spare" type="number" value="'+D.spare+'"></label></div><div class="row"><label>Allure · min/km<input id="pace" type="number" value="'+D.pace+'"></label><label>Arrêt · min/poste<input id="stop" type="number" value="'+D.stop+'"></label></div></div><div id="result"></div><div id="preview" class="map"></div>'+(demo?'':'<label><input id="verify" type="checkbox"> J’ai contrôlé le calage, les passages, les interdits et l’autorisation du GPS.</label>')+'<footer>'+btn('start',D.started?'Reprendre':'Démarrer','cta')+btn('export','Exporter le GPX')+'</footer>'
+ root.innerHTML=heading5('Carte')+'<h1>Plan de course</h1><div class="panel"><div class="row"><label>Durée · min<input id="duration" type="number" value="'+D.duration+'"></label><label>Marge · min<input id="spare" type="number" value="'+D.spare+'"></label></div><div class="row"><label>Allure · min/km<input id="pace" type="number" value="'+D.pace+'"></label><label>Arrêt · min/poste<input id="stop" type="number" value="'+D.stop+'"></label></div></div><div id="result"></div><div id="preview" class="map"></div>'+(demo?'':'<label><input id="verify" type="checkbox"> J’ai contrôlé le calage, les passages, les interdits et l’autorisation du GPS.</label>')+'<footer>'+btn('start',D.started?'Reprendre':'Démarrer','cta')+btn('export','Exporter le GPX')+'</footer>'
  click('back',edit)
  function calculate(){
  let opts={}
@@ -421,6 +421,6 @@ function finish(){
 ;(async()=>{
  try{photo=await photoDB()||'';saved=JSON.parse(localStorage.getItem('OP5-course'));const data=JSON.parse(localStorage.getItem('OP5-lines'));if(data){roadData=data.list;center=data.ll}}catch{}
  landing()
- if('serviceWorker'in navigator)try{await navigator.serviceWorker.register('./sw.js');await navigator.serviceWorker.ready;cacheOK=!!await (await caches.open('op-night-501')).match('./index.html');if(mode==='setup')landing()}catch{}
+ if('serviceWorker'in navigator)try{await navigator.serviceWorker.register('./sw.js');await navigator.serviceWorker.ready;cacheOK=!!await (await caches.open('op-night-502')).match('./index.html');if(mode==='setup')landing()}catch{}
 })()
 </script></html>

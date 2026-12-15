@@ -1,4 +1,4 @@
-const bucket='op-night-501'
+const bucket='op-night-502'
 self.addEventListener('install',event=>event.waitUntil((async()=>{let c=await caches.open(bucket);await c.add(new Request('./index.html',{cache:'reload'}));await self.skipWaiting()})()))
 self.addEventListener('activate',event=>event.waitUntil(clients.claim()))
 self.addEventListener('fetch',event=>{const url=new URL(event.request.url),base=new URL(self.registration.scope)
