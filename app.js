@@ -41,7 +41,7 @@ const S = Object.assign(
   loadState() || {}
 );
 S.settings = { ...DEFAULT_SETTINGS, ...S.settings };
-export const VERSION = 'v4.0';
+export const VERSION = 'v4.1';
 document.getElementById('appVer').textContent = VERSION;
 
 // ---------------------------------------------------------------- mise à jour de l'appli
@@ -435,6 +435,11 @@ $('#chkGrid').addEventListener('change', refreshLayers);
 // Préchargement des tuiles IGN Plan de la zone (z12 à z17) pour l'usage hors ligne.
 $('#btnTiles').addEventListener('click', async () => {
   if (!S.bbox) return toast('Télécharge d’abord la zone');
+  const urls = zoneUrls();
+  await downloadTiles(urls);
+});
+function zoneUrls(){
+  if(!S.bbox)return [];
   const urls = [];
   const tpl = IGN('GEOGRAPHICALGRIDSYSTEMS.PLANIGNV2', 'image/png');
   for (let z = 12; z <= 17; z++) {
@@ -442,6 +447,9 @@ $('#btnTiles').addEventListener('click', async () => {
     const t2 = geo.project([S.bbox.s, S.bbox.e], z).divideBy(256).floor();
     for (let x = t1.x; x <= t2.x; x++) for (let y = t1.y; y <= t2.y; y++) urls.push(tpl.replace('{z}', z).replace('{x}', x).replace('{y}', y));
   }
+  return urls;
+}
+async function downloadTiles(urls){
   const cache = await caches.open('op26-tiles');
   let done = 0, fail = 0;
   busy(`Fonds hors ligne : 0 / ${urls.length}`);
@@ -461,7 +469,8 @@ $('#btnTiles').addEventListener('click', async () => {
   }));
   busy(null);
   toast(`${urls.length - fail} tuiles en cache${fail ? `, ${fail} échecs` : ''}`);
-});
+  await checkReady2();
+}
 
 // ---------------------------------------------------------------- 2. PHOTO + CALAGE
 async function setPhotoBlob(blob, w, h) {
@@ -1340,7 +1349,9 @@ function bindSettings() {
     const el = $(sel);
     el.value = obj[key];
     el.addEventListener('change', () => {
-      obj[key] = parseFloat(el.value);
+      const val=parseFloat(el.value);
+      if(!Number.isFinite(val)||val<(key==='controlTime'?0:key==='margin'?5:0.1)){el.value=obj[key];toast(key==='margin'?'Marge minimale de 5 minutes':'Valeur invalide');return}
+      obj[key] = val;
       if (sel === '#setNight') $('#nightVal').textContent = '×' + obj[key];
       save();
     });
@@ -1489,7 +1500,7 @@ function planBudget() {
   const d = num(S.duration, 0);
   let b;
   if (S.finishAt) b = d > 0 ? Math.min(d, remainingMin()) : remainingMin();
-  else b = dur();
+  else b = remainingMin();
   return b - margin();
 }
 $$('.setFinishAt').forEach((el) => {
@@ -1832,12 +1843,12 @@ async function checkReady2() {
   const rows = [];
   const ok = (b, txt, fix) => rows.push(`<div class="${b ? 'ok' : 'ko'}">${b ? '✔' : '✖'} ${txt}${!b && fix ? ' : ' + fix : ''}</div>`);
   ok(!!gridInfo, 'Zone de course téléchargée', 'touche ⬇ Préparer la zone');
-  ok(!!refMap, 'Carte de référence (même terrain) gardée', 'onglet Calage, carte 2024 calée, 📌 Garder comme référence');
-  ok(!!getFixed().start, 'Départ et arrivée connus', 'onglet Balises, 📌 Retenir départ/arrivée');
-  let nt = 0;
-  try { nt = (await (await caches.open('op26-tiles')).keys()).length; } catch { /* rien */ }
-  ok(nt >= 300, `Fond de carte hors ligne (${nt} tuiles)`, 'touche ⬇ Préparer la zone');
+  const wanted=zoneUrls();
+  let nt=0;
+  try {const urls=new Set((await (await caches.open('op26-tiles')).keys()).map(q=>q.url));nt=wanted.filter(u=>urls.has(new URL(u).href)).length} catch{}
+  ok(wanted.length&&nt===wanted.length,'IGN Plan · '+nt+' / '+wanted.length+' tuiles dans la zone','prépare la zone puis teste en mode avion');
   ok(!!(navigator.serviceWorker && navigator.serviceWorker.controller), 'Appli disponible sans réseau', 'ferme puis rouvre l’appli une fois');
+  rows.push('<h4>Contrôles complémentaires</h4>');
   ok(matchMedia('(display-mode: standalone)').matches, 'Appli installée sur l’écran d’accueil', 'menu ⋮ de Chrome, Ajouter à l’écran d’accueil');
   ok(!!gps && Date.now() - lastFix < 60000, 'GPS reçu', 'autorise la position et sors dehors');
   ok(watchOn(), 'Alertes sur la montre activées', 'coche ⌚ Alertes sur la montre');
@@ -1845,9 +1856,9 @@ async function checkReady2() {
   try {
     if (navigator.getBattery) { const b = await navigator.getBattery(); ok(b.level >= 0.9 || b.charging, `Batterie ${Math.round(b.level * 100)} %`, 'pars à 100 % avec une batterie externe'); }
   } catch { /* rien */ }
-  $('#readyInfo').innerHTML = rows.join('');
+  $('#readyInfo').innerHTML = rows.join('');$('#terrainStatus').textContent=gridInfo?'IGN Plan · '+nt+' / '+wanted.length+' tuiles en mémoire':'Zone à télécharger avant le départ';
 }
-$('#btnReady').addEventListener('click', checkReady2);
+$('#btnReady').onclick=()=>{$('#readyInfo').hidden=!$('#readyInfo').hidden;$('#btnReady').textContent=$('#readyInfo').hidden?'Vérifier les téléchargements':'Masquer les contrôles';checkReady2()};
 
 // ---------------------------------------------------------------- CARTE DE RÉFÉRENCE (même terrain qu'une année passée)
 // La carte d'une course passée, déjà calée, s'affiche sous la nouvelle photo à la place du fond IGN :
@@ -2022,11 +2033,11 @@ setInterval(() => {
 const watchOn = () => localStorage.getItem('orientapilot26_watch') === '1' && 'Notification' in window && Notification.permission === 'granted';
 async function alertAll(title, body, pattern, tag) {
   navigator.vibrate && navigator.vibrate(pattern);
-  if (!watchOn()) return;
+  if (!watchOn()||!('serviceWorker' in navigator)) return false;
   try {
-    const reg = await navigator.serviceWorker.ready;
-    await reg.showNotification(title, { body, tag: 'op26-'+(tag || 'alert'), renotify: true, vibrate: pattern, icon: 'icon.svg', badge: 'icon.svg', silent: false });
-  } catch (e) { console.warn(e); }
+    const reg = await Promise.race([navigator.serviceWorker.ready,new Promise((_,no)=>setTimeout(()=>no(Error('Délai dépassé')),5000))]);
+    await reg.showNotification(title, { body, tag: 'op26-'+(tag || 'alert'), renotify: true, vibrate: pattern, icon: 'icon.svg', badge: 'icon.svg', silent: false });return true;
+  } catch (e) { console.warn(e);return false; }
 }
 async function setWatch(on) {
   if (on) {
@@ -2035,7 +2046,7 @@ async function setWatch(on) {
     if (p !== 'granted') { toast('Notifications refusées : autorise-les dans les réglages de l’appli', 5000); localStorage.setItem('orientapilot26_watch', '0'); return showWatch(); }
     localStorage.setItem('orientapilot26_watch', '1');
     showWatch();
-    alertAll('OrientaPilot ⌚', 'Test : si ta montre vibre, les alertes de course y arriveront aussi', [300, 150, 300], 'test');
+    return alertAll('OrientaPilot · Test', 'Vérifie la réception sur ta Pixel Watch 4', [300, 150, 300], 'test');
   } else { localStorage.setItem('orientapilot26_watch', '0'); showWatch(); }
 }
 function showWatch() { $$('.chkWatch').forEach((c) => { c.checked = watchOn(); }); }
@@ -2047,10 +2058,10 @@ let nearNotified = null;
 function checkNear(dist, t) {
   const near = dist < 25 && !S.race.visited.includes(t.id);
   $('#btnPunch').classList.toggle('pulse', near && !(lastPunch && Date.now() - lastPunch.t < UNDO_MS));
-  if (near && nearNotified !== t.id) {
+  if (!simOn && gps?.acc<=30 && near && nearNotified !== t.id) {
     nearNotified = t.id;
     alertAll(`Balise ${t.num} à ${Math.round(dist)} m`, 'Pense à pointer', [200, 100, 200, 100, 200], 'near');
-    toast(`Balise ${t.num} à ${Math.round(dist)} m : touche ✓ Pointée`, 4000);
+    toast(`Balise ${t.num} à ${Math.round(dist)} m : maintiens Pointer`, 4000);
   }
 }
 
@@ -2072,7 +2083,7 @@ function showHome() {
   const lvl = slack <= 5 ? 2 : slack <= 15 ? 1 : 0;
   el.textContent = lvl === 2 ? `🏁 RENTRE MAINTENANT · arrivée à ${fmtMin(homeMin)}` : `🏁 Arrivée à ${fmtMin(homeMin)} · marge ${fmtMin(Math.max(0, slack))}`;
   el.className = 'home' + (lvl === 2 ? ' alert' : lvl === 1 ? ' warn' : '');
-  if (lvl > homeLevel) {
+  if (!simOn && lvl > homeLevel) {
     alertAll(lvl === 2 ? '🏁 RENTRE MAINTENANT' : '🏁 Plus que 15 min de marge', `Arrivée à ${fmtMin(homeMin)} de trajet`, lvl === 2 ? [800, 200, 800, 200, 800] : [400, 200, 400], 'home');
     toast(lvl === 2 ? 'Il est temps de rentrer à l’arrivée !' : 'Plus que 15 min de marge pour rentrer', 6000);
   }
@@ -2129,7 +2140,7 @@ $('#btnSimStep').addEventListener('click', () => {
   const ll = xyToLL(cur);
   setSimPos(ll[0] ?? ll.lat, ll[1] ?? ll.lng, false);
   if ($('#chkFollow').checked) geo.panTo([gps.lat, gps.lon], { animate: false });
-  if (distXY(cur, cXY(t)) < 15) toast('Arrivé à la balise ' + t.num + ' : touche ✓ Pointée');
+  if (distXY(cur, cXY(t)) < 15) toast('Arrivé à la balise ' + t.num + ' : maintiens Pointer');
 });
 
 // ---------------------------------------------------------------- GPS
@@ -2145,7 +2156,7 @@ function startPosition(){
       gpsCircle.setLatLng([gps.lat, gps.lon]).setRadius(gps.acc);
       if (!geo.hasLayer(gpsMarker)) { gpsMarker.addTo(geo); gpsCircle.addTo(geo); }
       $('#gpsInfo').textContent = `GPS ±${Math.round(gps.acc)} m`;
-      if (currentTab === 'course' && $('#chkFollow').checked) geo.panTo([gps.lat, gps.lon], { animate: false });
+      if (currentTab === 'course' && !returnLine && $('#chkFollow').checked) geo.panTo([gps.lat, gps.lon], { animate: false });
       updateHud();
     },
     (err) => { if(err.code===1)positionWatch=null; $('#gpsInfo').textContent = 'GPS ✕'; console.warn(err); },
@@ -2168,7 +2179,7 @@ function updateHud() {
     const f = H && finishNode() && cXY(finishNode()), from = currentXY();
     targetBearing = f && from && S.plan ? bearingXY(from, f) : null;
     drawArrow();
-    if (gps && f) checkHome();
+    if (gps && f && currentTab==="course") checkHome();
     return;
   }
   const from = currentXY();
@@ -2177,7 +2188,7 @@ function updateHud() {
   if (from) txt += ` · ${fmtM(distXY(from, to))} · Az ${Math.round(bearingXY(from, to))}°`;
   targetBearing = from ? bearingXY(from, to) : null;
   drawArrow();
-  if (gps && from) { checkNear(distXY(from, to), t); checkHome(); }
+  if (gps && from && currentTab==="course" && (simOn || Date.now()-lastFix<30000)) { checkNear(distXY(from, to), t); checkHome(); }
   $('#hudTarget').textContent = txt;
   $('#hudLeg').textContent = currentLeg && currentLeg.target === t.id ? `${currentLeg.mode} : ${fmtM(currentLeg.len)} · ~${fmtMin(currentLeg.min)}${currentLeg.blocked ? ' · ⚠ obstacle sur la ligne droite' : ''}` : '';
 }
@@ -2379,4 +2390,19 @@ hubInfo();
 
 // Exposé pour les tests automatiques
 window.__op = { S, geo, photo, get forbidAuto() { return forbidAuto; }, get H() { return H; }, get gridInfo() { return gridInfo; }, get gps() { return gps; }, imgToGeo, call, CLASS_LABELS };
+
+const wrist=$('#wrist'), feedback=$('#feedback'), received=$('#received');
+$('#testWrist').onclick=()=>{feedback.textContent=watchOn()?'Notifications activées sur le téléphone.':'Les alertes sont désactivées.';received.hidden=true;wrist.showModal()};
+$('#closeWrist').onclick=()=>wrist.close();
+$('#sendWrist').onclick=async()=>{
+ const b=$('#sendWrist');b.disabled=true;feedback.textContent='Envoi en cours…';received.hidden=true;
+ try{
+ const sent=watchOn()?await alertAll('OrientaPilot · Test','Vérifie la réception sur ta Pixel Watch 4',[300,150,300],'test'):await setWatch(true);
+ feedback.textContent=sent?'Notification envoyée au téléphone. Reçue au poignet ?':'Échec de l’envoi. Vérifie les autorisations de notifications du navigateur et recharge la page.';
+ received.hidden=!sent
+ }catch{feedback.textContent='Impossible d’activer les notifications ici.'}finally{b.disabled=false}
+};
+$('#yesWrist').onclick=()=>{feedback.textContent='Réception confirmée par toi à '+new Date().toLocaleTimeString('fr-FR')+'. Refais le test avant le départ.';received.hidden=true};
+$('#noWrist').onclick=()=>{received.hidden=true;feedback.textContent='Vérifie le relais des notifications du navigateur vers la montre, le Bluetooth et le mode Ne pas déranger. Refais le test téléphone verrouillé.'};
+$('#offWrist').onclick=()=>{setWatch(false);received.hidden=true;feedback.textContent='Relais des alertes désactivé.'};
 

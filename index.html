@@ -27,8 +27,8 @@
  <button data-go="plan"><i>04</i><span>Circuit<sub>Régler l’allure et la marge</sub></span><strong>›</strong></button>
  </div>
  <div class="actions"><button id="field">Ouvrir la course <b>↗</b></button><button id="try">Essayer les gestes sous la pluie</button>
- <p>En épreuve, vérifie que les aides GPS sont autorisées. Garde ta carte papier.</p></div></div></div>
-<div id="wet" hidden><div><small>ÉCRAN VERROUILLÉ</small><button id="dry" class="hold">Maintenir 1,2 s pour déverrouiller</button></div></div>
+ <button id="testWrist">Tester ma Pixel Watch 4</button><p>En épreuve, vérifie que les aides GPS sont autorisées. Garde ta carte papier.</p></div></div></div>
+<dialog id="wrist"><small>PIXEL 10 PRO → PIXEL WATCH 4</small><h2>Alertes au poignet</h2><p>Le téléphone envoie une notification à moins de 25 m d’une balise et quand la marge de retour se réduit. La montre doit relayer les notifications. Garde la page de course active.</p><button id="sendWrist" class="primary">Activer et envoyer un test</button><p role="status" id="feedback"></p><div id="received" hidden><button id="yesWrist">Oui, reçue</button><button id="noWrist">Non, rien reçu</button></div><button id="offWrist">Désactiver les alertes</button><button id="closeWrist">Fermer</button></dialog><div id="wet" hidden><div><small>ÉCRAN VERROUILLÉ</small><button id="dry" class="hold">Maintenir 1,2 s pour déverrouiller</button></div></div>
 <div id="drill" hidden><div class="mast"><small>ESSAI · DONNÉES FICTIVES</small><button id="quit">Quitter</button></div>
  <div class="practice"><small id="stage"></small><b id="post"></b><p id="prompt"></p><div id="courseLine"></div></div>
  <div class="dock"><button id="tryPunch" class="hold"></button><button id="tryRain">Pluie</button><button id="tryHome" class="hold">Retour · 1 s</button></div></div>
@@ -49,14 +49,14 @@
         <div class="row">
           <button id="btnZonePreset" class="primary big">⬇ Préparer la zone Mégal’O Night</button>
         </div>
-        <div id="readyInfo" class="ready"></div>
+        <p id="terrainStatus"></p>
         <div class="row">
           <label class="chk"><input type="checkbox" class="chkWatch"> ⌚ Alertes sur la montre</label>
           <button class="btnWatchTest">Tester la montre</button>
         </div>
         <div class="row">
           <button id="btnReady">Vérifier les téléchargements</button>
-        </div>
+        </div><div id="readyInfo" class="ready" hidden></div>
         <details class="more">
           <summary>Autre zone (réglage manuel)</summary>
           <p class="hint">Cadre la zone sur la carte (7 × 7 km max), puis télécharge.</p>
@@ -178,7 +178,7 @@
         <div class="grid2">
           <label>Arrivée avant (heure)<input class="setFinishAt" type="time"></label>
           <label>Durée (min)<input id="setDuration" type="number" step="5"></label>
-          <label>Marge sécurité (min)<input id="setMargin" type="number" step="1"></label>
+          <label>Marge sécurité (min)<input min="5" id="setMargin" type="number" step="1"></label>
           <label>Allure chemin (min/km)<input id="setPace" type="number" step="0.1"></label>
           <label>Temps par poste (min)<input id="setCtl" type="number" step="0.1"></label>
           <label>Pénalité hors chemin la nuit<input id="setNight" type="range" min="0.6" max="2.5" step="0.1"><span id="nightVal"></span></label>

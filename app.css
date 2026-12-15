@@ -240,3 +240,12 @@ body[data-tab=course] #tabs,body[data-tab=course] #express{display:none}
 @media(min-width:850px){.shell{max-width:990px;display:grid;grid-template-columns:1fr 1fr;gap:16px 36px;margin:6vh auto}.mast{grid-column:1/-1}.hero{grid-row:2/4;margin:0;display:flex;align-items:flex-end}.hero div{width:100%;padding-top:270px}.hero svg{height:80%}.steps{padding-top:6px}.actions{margin:0}#raceDock{grid-template-columns:2fr repeat(4,1fr)}#glove{grid-column:auto}.panel:not(.compact){padding-inline:max(12px,calc(50vw - 460px))}}
 @media(max-height:520px){#raceDock{grid-template-columns:2fr repeat(4,1fr);padding:4px;gap:4px}#raceDock button{min-height:54px;font-size:15px}#glove{grid-column:auto}.panel{max-height:48%}#tab-course .hud{right:80px}}
 
+.grid2{grid-template-columns:repeat(2,minmax(0,1fr))}.grid2 label,.grid2 input,.grid2 select{min-width:0;width:100%;max-width:100%}.grid2 label{font-size:14px;justify-content:space-between}
+input,select{font-size:16px}
+body[data-tab=zone] #express,body[data-tab=plan] #express,body[data-tab=calage] #express,body[data-tab=balises] #express{display:none}
+#terrainStatus{font-size:15px;color:var(--mute);margin:10px 4px}
+#readyInfo{font-size:15px;line-height:1.55}.leaflet-control-layers-toggle{background-image:none!important;display:grid;place-items:center}.leaflet-control-layers-toggle:after{content:'Fond';font:bold 14px system-ui;color:#162721}
+#tab-course .leaflet-control-layers{display:none}#wrist small{letter-spacing:1px;color:var(--accent)}#feedback{color:var(--accent);font-weight:bold}#wrist{max-height:92dvh;overflow:auto}
+@media(max-width:440px){.hero div{padding-top:84px}.hero{margin:10px 0 14px}.steps button{padding:9px 12px}.actions{margin-top:12px}#tabs{grid-template-columns:repeat(3,1fr)}#tabs button{min-height:48px;font-size:15px;padding:4px}#tab-course .hud .target{font-size:19px}#tab-course .hud .leg{font-size:15px}#raceDock{grid-template-columns:1.25fr 1fr 1fr;gap:7px;padding-inline:8px}#raceDock button{font-size:16px}#raceDock #glove{font-size:20px}#btnReady{width:100%}}
+@media(max-width:375px){header{gap:2px;padding-inline:4px}#chrono{font-size:17px}#gpsInfo{font-size:12px}#menu,#btnNight{font-size:14px;padding:6px}.mast b{font-size:19px}.steps sub{font-size:13px}}
+

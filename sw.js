@@ -1,4 +1,4 @@
-const SHELL='op26-shell-4', TILES='op26-tiles';
+const SHELL='op26-shell-41', TILES='op26-tiles';
 const FILES = ['worker.js','store.js','geo.js','homography.js','osm.js','costs.js','raster.js','route.js','optimizer.js','gpx.js','elev.js','forbid.js','controls.js','autofit.js','leaflet.js','leaflet.css','index.html','app.js','app.css','version.json','icon.svg','manifest.webmanifest'];
 self.addEventListener('install',e=>e.waitUntil(caches.open(SHELL).then(c=>c.addAll(FILES.map(f=>new Request(f,{cache:'reload'})))).then(()=>self.skipWaiting())));
 self.addEventListener('activate',e=>e.waitUntil(self.clients.claim()));
