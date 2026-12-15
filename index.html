@@ -21,7 +21,7 @@ dialog{background:#091423;color:white;border:1px solid #314761;border-radius:22p
 #photo{display:block;width:100%;height:auto}.viewport{max-height:46dvh;overflow:auto;background:#111b26;border-radius:14px}#chart{position:relative;min-width:100%}.viewport svg{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
 .chip{display:flex;gap:7px;flex-wrap:wrap}.chip button{flex:auto;padding:8px;font-size:15px}.active{color:var(--mint);border-color:var(--mint)}
 #msg{position:fixed;left:50%;transform:translateX(-50%);top:10%;width:min(92vw,460px);background:#ffda82;color:#161320;border-radius:15px;padding:16px;font-weight:700;z-index:60}
-#watch{width:min(74vw,300px);aspect-ratio:1;border-radius:50%;background:#000;border:7px solid #344250;display:grid;align-content:center;justify-items:center;margin:15px auto;gap:5px}
+#watchFace{width:min(74vw,300px);aspect-ratio:1;border-radius:50%;background:#000;border:7px solid #344250;display:grid;align-content:center;justify-items:center;margin:15px auto;gap:5px}
 @media(min-width:700px){body{background:radial-gradient(ellipse at top,#13263b,#020710 72%)}main{background:#030912;border-inline:1px solid #1c2a3d;padding-inline:24px}}
 @media(max-height:750px){main{gap:9px}.stage{min-height:145px}.dial{width:147px}.checks button{min-height:48px;padding:9px 0}.map{min-height:180px}.cta{min-height:64px}}
 </style>
@@ -213,7 +213,7 @@ function renderNet(path=[],cursor=null,all=false){
  return '<g transform="translate('+x+' '+y+')"><circle r="'+(p.label?10:4)+'" fill="'+(origin===i?'#ffd058':'#061023')+'" stroke="'+(p.done?'#74f6af':i?'#ea6bff':'#ff796b')+'" stroke-width="3"/><text x="10" y="-10">'+(p.done?'✓':p.label)+'</text></g>'}).join('')+
  (cursor?'<g transform="translate('+xy(cursor).join(' ')+')"><circle r="13" fill="#fff" stroke="#061023" stroke-width="4"/><circle r="6" fill="#2684fa"/></g>':'')+'</svg>'
 }
-let center=[47.2525,.395],level=15,roadData=[],roadNote='',pairPoint=null,drawing=null,overlay=true,shown=0
+let center=[47.2455,.4532],level=14,roadData=[],roadNote='',pairPoint=null,drawing=null,overlay=true,shown=0
 function projectLL([lat,lon],z=level){let s=256*2**z;return [(lon+180)/360*s,(1-Math.asinh(Math.tan(lat*rad))/Math.PI)*s/2]}
 function inverse([x,y],z=level){let s=256*2**z;return [Math.atan(Math.sinh(Math.PI*(1-2*y/s)))/rad,360*x/s-180]}
 function drawBase(){
@@ -227,7 +227,7 @@ function drawBase(){
 function picker(prepare=false){
  mode='pick'
  if(!prepare&&D.pairs.length){let f=alignment();center=degrees(f?f.world(pairPoint):D.pairs[0].slice(2))}
- root.innerHTML=heading5(prepare?'Accueil':'Photo')+'<h2>'+(prepare?'Préparer les axes':'Vise le même carrefour')+'</h2><p>Fais glisser la carte IGN sous la cible. Zoome pour placer le centre précisément.</p><div id="base" style="min-height:300px;position:relative;overflow:hidden;flex:1;touch-action:none;background:#23374c;border-radius:16px"></div><div class="row">'+btn('less','−')+btn('here','Ma position')+btn('plus','+')+'</div><p id="coord"></p>'+btn('pair',prepare?'Charger les axes · 8 km':D.pairs.length===2?'Mesurer l’écart':'Valider le repère '+(D.pairs.length+1),'cta')+'<p id="roadStatus">Réseau via Overpass · © OpenStreetMap contributors. Seule la zone géographique est demandée.</p>'
+ root.innerHTML=heading5(prepare?'Accueil':'Photo')+'<h2>'+(prepare?'Préparer les axes':'Vise le même carrefour')+'</h2><p>Fais glisser la carte IGN sous la cible. Zoome pour placer le centre précisément.</p><div id="base" style="min-height:300px;position:relative;overflow:hidden;flex:1;touch-action:none;background:#23374c;border-radius:16px"></div><div class="row">'+btn('less','−')+btn('here','Ma position')+btn('plus','+')+'</div><button id="coord"></button>'+btn('pair',prepare?'Charger les axes · 8 km':D.pairs.length===2?'Mesurer l’écart':'Valider le repère '+(D.pairs.length+1),'cta')+'<p id="roadStatus">Routes IGN ou Overpass · © OpenStreetMap contributors. Seule la zone géographique est demandée.</p>'
  let m=el('base'),p0
  function paint(){drawBase();el('coord').textContent=center.map(v=>v.toFixed(6)).join('  ·  ')+'  /  zoom '+level}
  m.onpointerdown=e=>{m.setPointerCapture(e.pointerId);p0=[e.clientX,e.clientY,...projectLL(center)]}
@@ -249,22 +249,66 @@ async function fetchRoads(ll){
  let [lat,lon]=ll,b=[lat-.036,lon-.054,lat+.036,lon+.054].join(',')
  let q='[out:json][timeout:16];way["highway"~"^(primary|secondary|tertiary|unclassified|residential|service|track)$"]('+b+');out geom;'
  try{
- const r=await fetch('https://overpass-api.de/api/interpreter?data='+encodeURIComponent(q),{signal:AbortSignal.timeout(21000)})
+ let list=[],source='IGN BD TOPO'
+ try{
+ const [x,y]=lambert(lat,lon),box=[x-4000,y-4000,x+4000,y+4000,'EPSG:2154'].join(',')
+ const query=new URLSearchParams({SERVICE:'WFS',REQUEST:'GetFeature',VERSION:'2.0.0',TYPENAMES:'BDTOPO_V3:troncon_de_route',OUTPUTFORMAT:'application/json',SRSNAME:'EPSG:2154',BBOX:box,COUNT:'3500'})
+ const response=await fetch('https://data.geopf.fr/wfs/ows?'+query,{signal:AbortSignal.timeout(12500)})
+ const json=await response.json()
+ for(let item of json.features){
+ const g=item.geometry;if(!g||/sentier|escalier|cyclable/i.test(item.properties?.nature))continue
+ for(let line of (g.type==='MultiLineString'?g.coordinates:[g.coordinates]))if(line.length>1&&gap(line[0],[x,y])<9000)list.push(line.map(p=>p.slice(0,2)))
+ }
+ }catch{}
+ if(list.length<12){
+ source='OpenStreetMap'
+ const r=await fetch('https://overpass-api.de/api/interpreter?data='+encodeURIComponent(q),{signal:AbortSignal.timeout(15000)})
  if(!r.ok)throw Error()
- let data=await r.json(),list=data.elements.filter(a=>a.geometry?.length>1).map(a=>a.geometry.map(p=>lambert(p.lat,p.lon)))
+ let data=await r.json();list=data.elements.filter(a=>a.geometry?.length>1).map(a=>a.geometry.map(p=>lambert(p.lat,p.lon)))
+ }
  if(!list.length)throw Error()
- roadData=list;roadNote=list.length+' axes chargés pour la comparaison.'
+ roadData=list;roadNote=list.length+' tronçons · '+source+' · zone de 8 km demandée.'
  try{localStorage.setItem('OP5-lines',JSON.stringify({ll,list}))}catch{roadNote+=' Mémoire temporaire uniquement.'}
  return true
  }catch{roadNote='Serveur cartographique indisponible. Calage manuel conservé.';return false}
 }
 function alignment(){return !demo&&D.pairs.length>=2?fit(D.pairs,D.adjust):null}
 function record(){undo.push(JSON.stringify(D));if(undo.length>24)undo.shift()}
+let guesses=[]
+function circles(img){
+ const c=document.createElement('canvas'),w=c.width=1000,h=c.height=Math.round(w*D.ratio)
+ const g=c.getContext('2d');g.drawImage(img,0,0,w,h)
+ const rgba=g.getImageData(0,0,w,h).data,dots=[],mask=new Uint8Array(w*h)
+ for(let i=0;i<w*h;i++){
+ let r=rgba[i*4],v=rgba[i*4+1],b=rgba[i*4+2]
+ if(r>v+17&&b>v+7&&r>=b-20&&r<205&&v<154){
+ dots.push(i);mask[i]=1
+ }}
+ if(dots.length>w*h*.17)throw Error('Trop de violet pour distinguer les cercles.')
+ let results=[],votes=new Uint16Array(w*h)
+ for(let r=8;r<=24;r++){
+ const steps=Array.from({length:48},(_,k)=>Math.round(r*Math.sin(k*Math.PI/24))*w+Math.round(r*Math.cos(k*Math.PI/24)))
+ votes.fill(0)
+ for(let i of dots)for(let d of steps)votes[i+d]++
+ for(let i=w*26;i<w*(h-26);i++){
+ if(votes[i]<15||i%w<26||i%w>w-26)continue
+ let hit=0,inner=0,quads=new Set()
+ for(let j=0;j<48;j++){
+ const pos=i+steps[j]
+ if(mask[pos]||mask[pos-1]||mask[pos+1]||mask[pos+w]||mask[pos-w]){hit++;quads.add(j>>3)}
+ inner+=mask[i+Math.round(.65*r*Math.sin(j*Math.PI/24))*w+Math.round(.65*r*Math.cos(j*Math.PI/24))]
+ }
+ if(hit>=30&&quads.size>=5&&inner<11)results.push({uv:[i%w/w,Math.floor(i/w)/w],rank:hit+votes[i]-inner})
+ }}
+ let hits=[]
+ for(let a of results.sort((a,b)=>b.rank-a.rank))if(hits.length<55&&!hits.some(p=>gap(a.uv,p)<.026)&&!D.points.some(p=>gap(a.uv,p.uv)<.014))hits.push(a.uv)
+ return hits
+}
 function marks(){
  let f=alignment(),v=el('ink');if(!v)return
  let line=''
  if(f&&overlay)line=roadData.map(r=>'<polyline points="'+r.map(q=>f.photo(q).map(x=>Math.round(x*400)).join(',')).join(' ')+'" stroke="#006cff" stroke-width="1.5" opacity=".8" fill="none"/>').join('')
- v.innerHTML=line+renderNet([],null,true).split('>').slice(1).join('>').replace('</svg>','')+D.pairs.map(([x,y],i)=>'<circle cx="'+400*x+'" cy="'+400*y+'" r="7" stroke="#fff" fill="#074cdc"/><text x="'+400*x+'" y="'+(400*y+4)+'" fill="white" text-anchor="middle" font-size="11">'+(i===2?'?':i+1)+'</text>').join('')
+ v.innerHTML=line+guesses.map(([x,y])=>'<circle cx="'+400*x+'" cy="'+400*y+'" r="7" stroke="#ffdb49" stroke-width="1.8" fill="none"/>').join('')+renderNet([],null,true).split('>').slice(1).join('>').replace('</svg>','')+D.pairs.map(([x,y],i)=>'<circle cx="'+400*x+'" cy="'+400*y+'" r="7" stroke="#fff" fill="#074cdc"/><text x="'+400*x+'" y="'+(400*y+4)+'" fill="white" text-anchor="middle" font-size="11">'+(i===2?'?':i+1)+'</text>').join('')
 }
 function edit(){
  mode='edit';document.body.className='';let f=alignment();if(f&&tool==='match'&&D.pairs.length===2)tool=D.points.length?'pin':'start'
@@ -272,7 +316,7 @@ function edit(){
  if(!demo&&!f)tool='match'
  const options=f?{start:'Départ',pin:'Balise',bend:'Virage',road:'Chemin',wood:'Forêt',match:'Contrôle'}:{match:'Calage'}
  const hints={start:'Place le départ commun à l’arrivée.',pin:'Touche le centre de la balise. Touche un poste existant pour le modifier.',bend:'Ajoute les virages et bifurcations avant de relier les points.',road:'Relie deux points successifs par chemin autorisé. Retouche le dernier pour arrêter.',wood:'Relie les points traversables en forêt. Temps × 1,6. Aucun obstacle détecté automatiquement.',match:f?'Facultatif · choisis un troisième carrefour indépendant pour mesurer l’erreur.':D.pairs.length?'2 / 2 · Choisis un carrefour éloigné du premier.':'1 / 2 · Touche un carrefour net sur la photo prise bien à plat.'}
- root.innerHTML=heading5('Accueil')+'<h1>Vérifier la carte</h1>'+(demo?'<div class="map">'+renderNet([],null,true)+'</div><div class="line"><h2>5 balises</h2><span class="demo">Circuit fictif</span></div><p>Les points violets sont les balises. Les petits points matérialisent les changements de direction.</p>':'<p id="hint">'+hints[tool]+'</p><div class="viewport" id="port"><div id="chart"><img id="photo"><svg id="ink" viewBox="0 0 400 '+D.ratio*400+'"></svg></div></div><div class="row">'+btn('out','−')+btn('in','+')+btn('undo','Annuler')+btn('change','Photo')+'</div><div class="chip">'+Object.entries(options).map(([k,t])=>btn('opt'+k,t,tool===k?'active':'')).join('')+'</div>'+(f?'<div class="line"><b>'+D.points.filter(p=>p.value).length+' balises · '+D.links.length+' liens</b>'+btn('improve','Affiner les axes')+'</div><p>'+(D.adjust?'Correction appliquée':'2 repères · '+Math.round(f.dist)+' m entre eux')+' · '+(D.pairs[2]?'contrôle à '+Math.round(f.errors[2])+' m':'précision non vérifiée')+'</p><div class="row">'+btn('layer',overlay?'Masquer les axes':'Voir les axes')+btn('clear','Recaler')+'</div>':''))+
+ root.innerHTML=heading5('Accueil')+'<h1>Vérifier la carte</h1>'+(demo?'<div class="map">'+renderNet([],null,true)+'</div><div class="line"><h2>5 balises</h2><span class="demo">Circuit fictif</span></div><p>Les points violets sont les balises. Les petits points matérialisent les changements de direction.</p>':'<p id="hint">'+hints[tool]+'</p><div class="viewport" id="port"><div id="chart"><img id="photo"><svg id="ink" viewBox="0 0 400 '+D.ratio*400+'"></svg></div></div><div class="row">'+btn('out','−')+btn('in','+')+btn('undo','Annuler')+btn('change','Photo')+'</div><div class="chip">'+Object.entries(options).map(([k,t])=>btn('opt'+k,t,tool===k?'active':'')).join('')+'</div>'+(f?'<div class="line"><b>'+D.points.filter(p=>p.value).length+' balises · '+D.links.length+' liens</b>'+btn('improve','Affiner les axes')+'</div><p>'+(D.adjust?'Correction appliquée':'2 repères · '+Math.round(f.dist)+' m entre eux')+' · '+(D.pairs[2]?'contrôle à '+Math.round(f.errors[2])+' m':'précision non vérifiée')+'</p><div class="row">'+btn('layer',overlay?'Masquer les axes':'Voir les axes')+btn('clear','Recaler')+'</div>'+btn('detect','Repérer les cercles violets'):''))+
  btn('continue','Vérifier le circuit','cta')
  click('back',landing);click('continue',()=>{if(!demo&&(!f||!D.points.length||!D.links.length))return flash('Place le départ, les balises puis relie-les.');if(f&&f.errors[2]>25)return flash('Écart supérieur à 25 m. Recale la photo.');settings()})
  if(demo)return
@@ -282,7 +326,7 @@ function edit(){
  click('undo',()=>{origin=null;if(undo.length){D=JSON.parse(undo.pop());persist();edit()}else flash('Aucune action à annuler')})
  for(let k in options)click('opt'+k,()=>{tool=k;origin=null;el('hint').textContent=hints[k];document.querySelectorAll('.chip button').forEach(b=>b.classList.toggle('active',b.id==='opt'+k));marks()})
  if(f){
- click('layer',()=>{overlay=!overlay;edit()})
+ click('detect',()=>{try{guesses=circles(img);marks();el('hint').textContent=guesses.length+' cercles possibles en jaune. Place le départ, puis touche Balise et confirme chaque centre.'}catch(e){flash(e.message)}});click('layer',()=>{overlay=!overlay;edit()})
  click('clear',()=>{if(confirm('Reprendre les deux repères en conservant les points de la photo ?')){record();D.pairs=[];D.adjust=null;D.approved=false;persist();edit()}})
  click('improve',async()=>{
  const active=D;el('improve').disabled=true;el('improve').textContent='Analyse…'
@@ -303,6 +347,7 @@ function edit(){
  img.onclick=e=>{
  let box=img.getBoundingClientRect(),uv=[(e.clientX-box.left)/box.width,(e.clientY-box.top)/box.width]
  if(tool==='match'){pairPoint=uv;return picker()}
+ if(tool==='pin'){let match=guesses.find(p=>gap(p,uv)*box.width<16);if(match)uv=match}
  let i=D.points.findIndex(p=>gap(p.uv,uv)*box.width<18)
  if(tool==='road'||tool==='wood'){
  if(i<0)return flash('Touche un point existant.')
@@ -316,7 +361,7 @@ function edit(){
  let q=prompt('Numéro de la balise',D.points[i]?.label||'');if(!q||!/^\d{1,4}$/.test(q)||D.points.some((p,j)=>j!==i&&p.label===q))return flash('Numéro unique requis.')
  label=q;value=Number(prompt('Valeur en points',D.points[i]?.value||1));if(!Number.isInteger(value)||value<1||value>999)return flash('Valeur invalide')
  }else if(tool==='start'){i=0;label='D'}else if(i>=0)return
- record();D.points[i<0?D.points.length:i]={uv,xy:f.world(uv),label,value}
+ record();guesses=guesses.filter(p=>gap(p,uv)>.012);D.points[i<0?D.points.length:i]={uv,xy:f.world(uv),label,value}
  }
  D.approved=false;persist();marks();el('hint').textContent=D.points.filter(p=>p.value).length+' balises · '+D.links.length+' liens. '+hints[tool]
  }
@@ -326,7 +371,7 @@ el('file').onchange=async e=>{
  try{
  const bmp=await createImageBitmap(file),c=document.createElement('canvas'),k=Math.min(1,3000/Math.max(bmp.width,bmp.height));c.width=bmp.width*k;c.height=bmp.height*k
  c.getContext('2d').drawImage(bmp,0,0,c.width,c.height);bmp.close()
- photo=c.toDataURL('image/jpeg',.92);D=blank();D.ratio=c.height/c.width;demo=false;zoom=1;origin=null;undo=[];persist();edit();await photoDB(true)
+ photo=c.toDataURL('image/jpeg',.92);D=blank();D.ratio=c.height/c.width;demo=false;zoom=1;origin=null;undo=[];guesses=[];persist();edit();await photoDB(true)
  }catch{flash('Lecture ou sauvegarde locale impossible.')}
 }
 const left=()=>D.duration-(demo?D.spent:D.started?(Date.now()-D.started)/60000:0)
@@ -386,7 +431,7 @@ function race(){
  click('recenter',()=>{if(demo){D.spent+=Math.min(100,leg.len-phase)*leg.time/leg.len;phase=Math.min(leg.len,phase+100)}else wide=!wide;tick()})
  hold('ret',1000,()=>{if(!home&&!returnFromLeg(leg))return;D.returning=!home;phase=0;persist();race()})
  hold('hit',750,()=>{if(home){if(confirm('Confirmer ton arrivée et arrêter le chrono ?'))finish();return}historyStep=JSON.stringify(D);if(demo)D.spent+=Math.max(0,1-phase/leg.len)*leg.time+D.stop;D.at=id;t.done=true;phase=0;persist();race();flash('Balise '+t.label+' validée · annulation dans Menu')})
- click('watch',()=>{popup('Aperçu au poignet','<div id="watch">'+arrow.replace('navArrow','miniArrow')+'<h2>'+(home?'Retour':t.label)+'</h2><strong id="miniDist"></strong></div><p>Simulation sur le téléphone. La Pixel Watch reçoit uniquement les notifications relayées.</p>');tick()})
+ click('watch',()=>{popup('Aperçu au poignet','<div id="watchFace">'+arrow.replace('navArrow','miniArrow')+'<h2>'+(home?'Retour':t.label)+'</h2><strong id="miniDist"></strong></div><p>Simulation sur le téléphone. La Pixel Watch reçoit uniquement les notifications relayées.</p>');tick()})
  click('options',()=>{popup('Course en cours',btn('resume','Continuer')+btn('cancelHit','Annuler le dernier pointage')+btn('leave',demo?'Quitter l’essai':'Accueil · chrono maintenu')+btn('end','Terminer la course'))
  el('cancelHit').disabled=!historyStep
  click('resume',()=>modal.close());click('cancelHit',()=>{D=JSON.parse(historyStep);historyStep=null;phase=0;persist();modal.close();race()})
@@ -421,6 +466,6 @@ function finish(){
 ;(async()=>{
  try{photo=await photoDB()||'';saved=JSON.parse(localStorage.getItem('OP5-course'));const data=JSON.parse(localStorage.getItem('OP5-lines'));if(data){roadData=data.list;center=data.ll}}catch{}
  landing()
- if('serviceWorker'in navigator)try{await navigator.serviceWorker.register('./sw.js');await navigator.serviceWorker.ready;cacheOK=!!await (await caches.open('op-night-502')).match('./index.html');if(mode==='setup')landing()}catch{}
+ if('serviceWorker'in navigator)try{await navigator.serviceWorker.register('./sw.js');await navigator.serviceWorker.ready;cacheOK=!!await (await caches.open('op-night-503')).match('./index.html');if(mode==='setup')landing()}catch{}
 })()
 </script></html>
