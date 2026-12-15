@@ -1,87 +1,294 @@
-<!doctype html><html lang="fr"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>OrientaPilot • Démo</title>
-<style>
-*{box-sizing:border-box}body{margin:auto;max-width:1120px;padding:3vw;background:#091518;color:#ecf6f1;font:16px system-ui}header,section,.row{display:flex;align-items:center;justify-content:space-between;gap:10px}header{margin-bottom:24px}b{font-size:23px;letter-spacing:-1px}em,strong{color:#c4fa68;font-style:normal}small,label{color:#a7bebb;font-size:13px}main{display:grid;grid-template-columns:1.75fr 1fr;gap:18px}article,aside{background:#122529;border:1px solid #264145;border-radius:22px;overflow:hidden}aside,section{padding:18px}svg{width:100%;display:block;background:#193933}button,input,select{font:inherit;color:inherit;background:#203c40;border:none;border-radius:11px;padding:12px;cursor:pointer}button:hover{filter:brightness(1.2)}button{font-weight:650}input{width:100%;margin-top:5px}label{flex:1}h1{font-size:27px;margin:6px 0 20px}p{line-height:1.6}#go{background:#c4fa68;color:#183122;width:100%;margin:16px 0}#stats{margin:18px 0;padding:16px 0;border-block:1px solid #355052}#stats b{display:block}#route{color:#c4fa68;font-weight:650}#info{color:#f9c785}svg text{font:bold 15px system-ui;text-anchor:middle;fill:white}g{cursor:pointer}footer{margin-top:18px} @media(max-width:740px){main{display:block}aside{margin-top:12px}header{margin:6px 0 14px}section{padding:12px}h1{font-size:22px;margin-bottom:10px}#stats{margin:12px 0;padding:10px 0}}
-</style>
-<header><b><em>◈</em> Orienta<em>Pilot</em></b><small>DÉMO • CARTE FICTIVE</small></header>
-<main><article><section><b>Petit Poucet</b><button onclick="reset()">Recommencer</button></section><svg viewBox="0 0 600 510" id="map"></svg><section><small><em>━</em> Parcours proposé</small><small>○ Balise • touche pour inspecter</small></section></article>
-<aside><small>MÉGALO’NIGHT &nbsp; / &nbsp; SIMULATION</small><h1>Plan de course</h1>
-<div class="row"><label>Reste (min)<input type=number min=0 max=600 id="budget" value=180></label><label>Marge (min)<input type=number min=5 id="reserve" value=15></label><label>Min/km<input type=number min=1 id="pace" value=10></label></div>
-<div class="row" id="stats"></div><small id="info"></small><p id="route"></p><div id="focus"></div>
-<button id="go" onclick="visit()">Pointer</button><div class="row"><button id="back" onclick="home=!home;draw()">Retour direct</button><button onclick="downloadGPX()">GPX ↓</button></div>
-</aside></main><footer><small>Entraînement uniquement • 1 min par poste. Le temps simulé avance à chaque pointage. Les segments en forêt prennent 50 % de temps en plus. Trace fictive à ne pas suivre sur le terrain.</small></footer>
-<script>
-function dist(a,b){return 111195*Math.hypot(a.lat-b.lat,(a.lon-b.lon)*Math.cos((a.lat+b.lat)*Math.PI/360))}
-function project([a,b,c],p){
- const det=(u,v)=>(u.x-a.x)*(v.y-a.y)-(u.y-a.y)*(v.x-a.x)
- let d=det(b,c)
- if(Math.abs(d)<.04)throw Error('Écarte les trois repères et évite de les aligner.')
- let geo={}
- for(let k of ['lat','lon'])geo[k]=a[k]+((b[k]-a[k])*det(p,c)+(c[k]-a[k])*det(b,p))/d
- return geo
-}
-function solve(nodes,edges,start,budget,pace,back){
- let ids=nodes.map((_,i)=>i),cost=ids.map(i=>ids.map(j=>i===j?0:Infinity)),next=ids.map(()=>ids.slice())
- for(let [i,j,f] of edges)cost[i][j]=cost[j][i]=dist(nodes[i],nodes[j])*pace*f/1000
- for(let k of ids)for(let i of ids)for(let j of ids){
- let t=cost[i][k]+cost[k][j]
- if(t<cost[i][j]){cost[i][j]=t;next[i][j]=next[i][k]}}
- if(!isFinite(cost[start][0]))throw Error('Retour impossible • relie ce point au départ.')
- let best={score:-1}
- for(let power of [0,.5,1,1.5,2]){
- let stops=[start,0],time=cost[start][0],score=0
- while(!back){
- let pick=null,rank=0
- for(let i of ids){
- let n=nodes[i]
- if(!n.pts||n.done||stops.includes(i))continue
- for(let j=1;j<stops.length;j++){
- let a=stops[j-1],b=stops[j],extra=cost[a][i]+cost[i][b]-cost[a][b]+1
- let r=n.pts/extra**power
- if(time+extra<=budget&&r>rank){rank=r;pick={i,j,extra}}}}
- if(!pick)break
- stops.splice(pick.j,0,pick.i);time+=pick.extra;score+=nodes[pick.i].pts}
- if(score>best.score||score===best.score&&time<best.time)best={score,time,stops}}
- let path=[start],i=start
- for(let j of best.stops)while(i!==j){i=next[i][j];path.push(i)}
- return {...best,path,late:best.time>budget}
-}
-function gpx(nodes,r){
- let tag=(i,k)=>'<'+k+' lat="'+nodes[i].lat+'" lon="'+nodes[i].lon+'"><name>'+nodes[i].name+'</name></'+k+'>'
- return '<?xml version="1.0" encoding="UTF-8"?><gpx version="1.1" creator="OrientaPilot" xmlns="http://www.topografix.com/GPX/1/1">'+[...new Set(r.stops)].map(i=>tag(i,'wpt')).join('')+'<trk><name>OrientaPilot</name><trkseg>'+r.path.map(i=>tag(i,'trkpt')).join('')+'</trkseg></trk></gpx>'
-}
-const el=id=>document.getElementById(id)
-let nodes=[[287,459,0],[120,402,20],[65,276,30],[128,128,40],[264,67,50],[420,96,20],[534,170,60],[491,322,30],[408,425,20],[224,310,40],[314,197,30],[369,328,50],[53,57,70],[551,438,60]].map(([x,y,pts],i)=>({x,y,pts,name:i?String(30+i):'D',lat:47-y*.00012,lon:1+x*.000176}))
-let edges=[[0,1],[1,2],[2,3],[3,4],[4,5],[5,6],[6,7],[7,8],[8,0],[0,9],[9,2],[9,10],[10,5],[10,11],[11,7],[11,8],[3,12],[7,13],[1,9,1.5],[3,10,1.5],[9,11,1.5]].map(([i,j,f=1])=>[i,j,f])
-let start=0,home=false,r,selected,earned=0
-function reset(){start=earned=0;home=false;nodes.forEach(n=>n.done=false);el('budget').value=180;el('reserve').value=15;el('pace').value=10;draw()}
-function draw(){
- let mins=+el('budget').value,margin=+el('reserve').value,pace=+el('pace').value
- if(mins<0||!el('budget').value||margin<5||pace<1){el('info').textContent='Vérifie les champs • marge minimale 5 min';el('go').disabled=true;r=null;return}
- r=solve(nodes,edges,start,mins-margin,pace,home)
- let xy=i=>nodes[i].x+','+nodes[i].y
- let art='<path fill="#102f32" d="M0 0H330L215 154 195 253 0 350Z M600 230L398 383 325 510H600Z"/>'
- for(let i=0;i<34;i++)art+='<path d="M-20 '+(i*22-120)+' q150 -103 255 0 t400 -40" stroke="#52816a" opacity=".32" fill="none"/>'
- art+='<path d="M342 -10 Q220 155 319 255 T280 530" fill="none" stroke="#327990" stroke-width="13"/><text x="559" y="36">↑ N</text>'
- for(let [i,j,f] of edges)art+='<polyline points="'+xy(i)+' '+xy(j)+'" stroke="#90a99b" stroke-width="4" stroke-dasharray="'+(f>1?'5 7':'none')+'"/>'
- art+='<polyline points="'+r.path.map(xy).join(' ')+'" fill="none" stroke="#c4fa68" stroke-width="7" stroke-linejoin="round"/>'
- nodes.forEach((n,i)=>art+='<g onclick="inspect('+i+')" transform="translate('+n.x+' '+n.y+')"><circle r="20" fill="'+(i===start?'#be5629':n.done?'#427064':'#10252a')+'" stroke="'+(r.stops.includes(i)?'#c4fa68':'#94aaa8')+'" stroke-width="3"/><text y="5">'+(n.done&&i!==start?'✓':n.name)+'</text></g>')
- el('map').innerHTML=art
- el('stats').innerHTML=[[earned,'Acquis'],[r.score,'À gagner'],[Math.ceil(r.time)+'′','Avec retour']].map(([v,k])=>'<div><b>'+v+'</b><small>'+k+'</small></div>').join('')
- el('info').textContent=r.late?'⚠ Retour urgent • marge compromise':'Réserve à l’arrivée ≈ '+Math.floor(mins-r.time)+' min'
- el('route').textContent=r.stops.map(i=>nodes[i].name).join(' → ')
- el('back').textContent=home?'Replanifier':'Retour direct'
- el('go').disabled=r.path.length<2
- el('go').textContent=r.path.length<2?'Au départ • fin du circuit':r.stops[1]?'Pointer la '+nodes[r.stops[1]].name+'  →':'Simuler l’arrivée'
- inspect(r.stops[1])
-}
-function inspect(i){let n=nodes[i];el('focus').textContent=i?'Balise '+n.name+' · '+n.pts+' pts'+(n.done?' · visitée':''):'Départ et arrivée'}
-function visit(){
- if(!r)return
- let j=r.stops[1],t=solve(nodes,edges.map(e=>e),start,0,+el('pace').value,true).time
- if(j){let end=r.path.indexOf(j);t=1;for(let k=1;k<=end;k++){let a=r.path[k-1],b=r.path[k];t+=dist(nodes[a],nodes[b])*edges.find(([x,y])=>x===a&&y===b||x===b&&y===a)[2]*+el('pace').value/1000}
- earned+=nodes[j].pts;nodes[j].done=true}
- start=j;el('budget').value=Math.max(0,+el('budget').value-Math.ceil(t));draw()
-}
-function downloadGPX(){if(!r||r.path.length<2)return alert('Aucune trace');let a=document.createElement('a');a.href=URL.createObjectURL(new Blob([gpx(nodes,r)],{type:'application/gpx+xml'}));a.download='DEMO-fictive.gpx';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),3000)}
-document.querySelectorAll('input').forEach(e=>e.oninput=draw);draw()
-</script></html>
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#0d1117">
+  <title>OrientaPilot</title>
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="icon" href="icon.svg">
+  <link rel="stylesheet" href="leaflet.css">
+  <link rel="stylesheet" href="app.css">
+</head>
+<body><div id="launch">
+ <div class="shell">
+ <div class="mast"><b><i>◈</i> OrientaPilot</b><button class="lamp">Lumière</button></div>
+ <div class="hero">
+ <svg viewBox="0 0 400 260" preserveAspectRatio="xMidYMid slice" aria-hidden="true">
+ <g id="relief"></g><path d="M-30 184 Q91 54 192 127 T430 44 M134 -20 Q89 64 246 162 L400 196" stroke="#718477" fill="none" stroke-dasharray="4 5"/>
+ <path d="M-10 222L69 96 181 142 288 55 423 89" fill="none" stroke="#ffac59" stroke-width="2.7"/>
+ <g stroke="#ffac59" stroke-width="3" fill="#192321"><path d="M69 81l-14 24h28Z"/><circle cx="181" cy="142" r="13"/><circle cx="288" cy="55" r="13"/></g>
+ <g fill="#ffc685" font-size="16" font-weight="800"><text x="198" y="136">31</text><text x="307" y="51">32</text></g></svg>
+ <div><small>ORIENTATION  /  NUIT</small><h1>Petit Poucet</h1><p id="brief">3 h en équipe · Course au score</p></div></div>
+ <div class="steps"><small id="setupTitle">PRÉPARATION</small>
+ <button data-go="zone"><i>01</i><span>Terrain<sub>Préparer le hors-ligne</sub></span><strong>›</strong></button>
+ <button data-go="calage"><i>02</i><span>Carte papier<sub>Photographier et aligner</sub></span><strong>›</strong></button>
+ <button data-go="balises"><i>03</i><span>Balises<sub>Vérifier les postes et interdits</sub></span><strong>›</strong></button>
+ <button data-go="plan"><i>04</i><span>Circuit<sub>Régler l’allure et la marge</sub></span><strong>›</strong></button>
+ </div>
+ <div class="actions"><button id="field">Ouvrir la course <b>↗</b></button><button id="try">Essayer les gestes sous la pluie</button>
+ <p>En épreuve, vérifie que les aides GPS sont autorisées. Garde ta carte papier.</p></div></div></div>
+<div id="wet" hidden><div><small>ÉCRAN VERROUILLÉ</small><button id="dry" class="hold">Maintenir 1,2 s pour déverrouiller</button></div></div>
+<div id="drill" hidden><div class="mast"><small>ESSAI · DONNÉES FICTIVES</small><button id="quit">Quitter</button></div>
+ <div class="practice"><small id="stage"></small><b id="post"></b><p id="prompt"></p><div id="courseLine"></div></div>
+ <div class="dock"><button id="tryPunch" class="hold"></button><button id="tryRain">Pluie</button><button id="tryHome" class="hold">Retour · 1 s</button></div></div>
+<dialog id="ask"><h2>Passer en course</h2><p id="advice"></p><button id="enter">Ouvrir la carte</button><button id="cancel">Annuler</button></dialog>
+  <header>
+    <button id="menu" class="brand">◈ Menu <small id="appVer" class="ver"></small></button>
+    <span id="chrono" class="chrono">3:00:00</span>
+    <span id="gpsInfo" class="gps">GPS —</span>
+    <button id="btnNight" class="nightBtn" title="Mode nuit rouge">Nuit</button>
+  </header>
+
+  <main>
+    <!-- 1. ZONE -->
+    <section id="tab-zone" class="tab">
+      <div class="slot geo"></div>
+      <div class="panel">
+        <p class="hint">En Wi-Fi, prépare le secteur de Cheillé et La Chapelle-Saint-Blaise (6 × 6 km). Vérifie les limites sur la carte.</p>
+        <div class="row">
+          <button id="btnZonePreset" class="primary big">⬇ Préparer la zone Mégal’O Night</button>
+        </div>
+        <div id="readyInfo" class="ready"></div>
+        <div class="row">
+          <label class="chk"><input type="checkbox" class="chkWatch"> ⌚ Alertes sur la montre</label>
+          <button class="btnWatchTest">Tester la montre</button>
+        </div>
+        <div class="row">
+          <button id="btnReady">Vérifier les téléchargements</button>
+        </div>
+        <details class="more">
+          <summary>Autre zone (réglage manuel)</summary>
+          <p class="hint">Cadre la zone sur la carte (7 × 7 km max), puis télécharge.</p>
+        <div class="row">
+          <button id="btnZone" class="primary">Télécharger la zone visible</button>
+          <button id="btnTiles">Fonds hors ligne</button>
+        </div>
+        <div class="row">
+          <label class="chk"><input type="checkbox" id="chkGrid"> Voir la grille de terrain</label>
+        </div>
+        <div class="row">
+          <button id="btnUpdate">⟳ Forcer la mise à jour de l’appli</button>
+        </div>
+        </details>
+        <div id="zoneInfo" class="info"></div>
+      </div>
+    </section>
+
+    <!-- 2. CALAGE -->
+    <section id="tab-calage" class="tab">
+      <div class="slot photo half"><div class="crosshair"></div></div>
+      <div class="slot geo half"><div class="crosshair"></div></div>
+      <div class="panel compact">
+        <div class="row" id="alignBar" style="display:none">
+          <button id="alRotL">↺ 90°</button>
+          <button id="alRotR">↻ 90°</button>
+          <button id="alFineL">↺ 2°</button>
+          <button id="alFineR">↻ 2°</button>
+          <button id="alOk" class="primary">✓ Valider</button>
+        </div>
+        <div class="row" id="alignNav" style="display:none">
+          <span class="small">Fond :</span>
+          <button id="anOut">－</button>
+          <button id="anIn">＋</button>
+          <button id="anL">←</button>
+          <button id="anU">↑</button>
+          <button id="anD">↓</button>
+          <button id="anR">→</button>
+        </div>
+        <div class="row sheetBar"><select class="selSheet" aria-label="Carte"></select><button class="btnSheetAdd">＋ Carte</button><button class="btnSheetDel">🗑 Supprimer</button></div>
+        <div class="row" id="sameRow">
+          <label class="chk big"><input type="checkbox" id="chkSame" checked> Même terrain que la carte de référence</label>
+        </div>
+        <div class="row" id="calBar">
+          <label class="file primary">📷 Photo<input type="file" id="filePhoto" accept="image/*" capture="environment"></label>
+          <label class="file">🖼 Galerie<input type="file" id="fileGallery" accept="image/*"></label>
+          <button id="btnAlign" class="primary">🖐 Superposer</button>
+          <button id="btnAim">🎯 Viser</button>
+          <button id="btnKnownStart" class="hidden">▲ Départ connu</button>
+          <button id="btnKnownFinish" class="hidden">◉ Arrivée connue</button>
+          <button id="btnHere">📡 Je suis ici</button>
+          <button id="btnFit">✨ Ajuster</button>
+          <button id="btnCalUndo">↶</button>
+          <button id="btnCalClear">🗑</button>
+        </div>
+        <div class="row">
+          <button id="btnKeepRef">📌 Garder cette carte calée comme référence</button>
+        </div>
+        <div class="row small">
+          <label class="chk">Plan<input type="range" id="rngOpacityCal" min="0" max="1" step="0.05"></label>
+          <label class="chk"><input type="checkbox" id="chkSync" checked> Carte suit la photo</label>
+        </div>
+        <div id="calInfo" class="info"></div>
+      </div>
+    </section>
+
+    <!-- 3. BALISES -->
+    <section id="tab-balises" class="tab">
+      <div class="slot photo"></div>
+      <div class="panel compact">
+        <div class="row sheetBar mini"><select class="selSheet" aria-label="Carte"></select></div>
+        <div class="row tools" id="ctlTools">
+          <button data-tool="start">▲ Départ</button>
+          <button data-tool="c1" class="sel">○ 1 pt</button>
+          <button data-tool="c5">◎ 5 pts</button>
+          <button data-tool="finish">◉ Arrivée</button>
+          <button data-tool="pan">✋</button>
+        </div>
+        <div class="row tools" id="forbidTools">
+          <button id="btnDetect">🔍 Relire la carte</button>
+          <button id="btnKeepFixed">📌 Retenir départ/arrivée</button>
+          <button data-tool="fzone">⛔ Zone</button>
+          <button data-tool="froute">🚫 Route</button>
+          <button data-tool="fpass">)( Passage</button>
+          <button data-tool="fedit">✎ Interdits</button>
+        </div>
+        <div id="drawBar" class="edit hidden">
+          <span id="drawInfo"></span>
+          <button id="drawCancel">Annuler</button>
+          <button id="drawDone" class="primary">Terminer</button>
+        </div>
+        <div id="forbidInfo" class="info"></div>
+        <div id="ctlInfo" class="info"></div>
+        <div id="ctlEdit" class="keypad hidden">
+          <div class="kp-head">
+            <span>Balise n°</span>
+            <input id="ctlNum" readonly inputmode="none" placeholder="—">
+            <button id="kpS1" class="kp-score">1 pt</button>
+            <button id="kpS5" class="kp-score">5 pts</button>
+          </div>
+          <div class="kp-grid">
+            <button data-k="1">1</button><button data-k="2">2</button><button data-k="3">3</button>
+            <button data-k="4">4</button><button data-k="5">5</button><button data-k="6">6</button>
+            <button data-k="7">7</button><button data-k="8">8</button><button data-k="9">9</button>
+            <button data-k="back">⌫</button><button data-k="0">0</button><button id="ctlOk" class="primary">✓</button>
+          </div>
+          <div class="kp-foot">
+            <button id="ctlDel" class="danger">Supprimer la balise</button>
+            <button id="ctlCancel">Annuler</button>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 4. PLAN -->
+    <section id="tab-plan" class="tab">
+      <div class="slot geo"></div>
+      <div class="panel">
+        <div class="grid2">
+          <label>Arrivée avant (heure)<input class="setFinishAt" type="time"></label>
+          <label>Durée (min)<input id="setDuration" type="number" step="5"></label>
+          <label>Marge sécurité (min)<input id="setMargin" type="number" step="1"></label>
+          <label>Allure chemin (min/km)<input id="setPace" type="number" step="0.1"></label>
+          <label>Temps par poste (min)<input id="setCtl" type="number" step="0.1"></label>
+          <label>Pénalité hors chemin la nuit<input id="setNight" type="range" min="0.6" max="2.5" step="0.1"><span id="nightVal"></span></label>
+          <label>Itinéraires du plan<select id="setPlanMode"><option value="mixte">Mixte</option><option value="chemins">Chemins</option></select></label>
+        </div>
+        <div class="row">
+          <button id="btnPlan" class="primary">Proposer un circuit</button>
+          <button id="btnGpxPlan">GPX circuit</button>
+        </div>
+        <div id="planInfo" class="info"></div>
+        <ol id="planList" class="plan"></ol>
+      </div>
+    </section>
+
+    <!-- 5. COURSE -->
+    <section id="tab-course" class="tab">
+      <div class="slot geo full"></div>
+      <div class="hud">
+        <div class="hudTop">
+          <div id="hudArrow" class="arrow hidden"><svg viewBox="0 0 100 100"><path d="M50 6 L80 88 L50 70 L20 88 Z"/></svg></div>
+          <div id="hudTarget" class="target">Choisis une balise (touche-la sur la carte)</div>
+        </div>
+        <div id="hudLeg" class="leg"></div>
+        <div id="hudHome" class="home"></div>
+      </div>
+      <button aria-label="Verrouillage de la carte" id="btnLock" class="lockBtn locked" title="Verrouiller la carte">🔒</button>
+      <div id="raceDock" class="dock"><button id="glove" class="hold">Pointer · 0,7 s</button><button id="rain">Pluie</button><button class="hold" id="homePath">Retour · 1 s</button><button id="moreRace">Options</button><button id="clock">Départ</button></div>
+      <div id="tools" class="panel compact" hidden><button id="fold">Fermer les options ↓</button><button id="endClock" class="hold">Réinitialiser le chrono · 1 s</button>
+        <div class="row seg" id="modeSeg">
+          <button data-mode="direct">Direct</button>
+          <button data-mode="mixte" class="sel">Mixte</button>
+          <button data-mode="chemins">Chemins</button>
+        </div>
+        <div class="row">
+          <button id="btnPrev" title="Balise précédente">◀</button>
+          <button hidden id="btnPunch" class="primary">✓ Pointée</button>
+          <button id="btnNext" title="Balise suivante">▶</button>
+        </div>
+        <div class="row">
+          <button id="btnReplan" class="replan">🔄 Refaire le circuit depuis ici</button>
+          <button id="btnGpxRest" title="GPX du circuit restant jusqu’à l’arrivée">📤 GPX</button>
+        </div>
+        <div id="replanInfo" class="hint"></div>
+        <details class="more">
+          <summary>Plus d’options</summary>
+          <div class="row">
+            <button id="btnGo">Recalculer l’itinéraire</button>
+            <button id="btnGpxLeg">GPX du tronçon</button>
+          </div>
+          <div class="row small">
+            <label class="chk"><input type="checkbox" id="chkSim"> 🧪 Simulation</label>
+            <button id="btnSimStep" class="hidden">▶ Avancer 100 m</button>
+          </div>
+          <div id="simInfo" class="hint"></div>
+          <div class="row small">
+            <label class="chk"><input type="checkbox" class="chkWatch"> ⌚ Alertes sur la montre</label>
+            <button class="btnWatchTest">Tester la montre</button>
+          </div>
+          <div class="row small">
+            <label class="chk">Arrivée avant <input class="setFinishAt" type="time"></label>
+            <label class="chk"><input type="checkbox" id="chkFollow" checked> Suivre</label>
+            <label class="chk"><input type="checkbox" id="chkWake" checked> Écran allumé</label>
+          </div>
+          <div class="row small">
+            <label class="chk">Transparence du plan <input type="range" id="rngOpacity" min="0" max="1" step="0.05"></label>
+          </div>
+        </details>
+      </div>
+    </section>
+    <!-- 6. TRONÇON -->
+    <section id="tab-troncon" class="tab">
+      <div class="slot geo full"></div>
+      <div class="hud"><div id="segInfo" class="target">Choisis la balise à rejoindre</div></div>
+      <div class="panel compact">
+        <div class="row seg" id="segMode">
+          <button data-mode="direct">Direct</button>
+          <button data-mode="mixte" class="sel">Mixte</button>
+          <button data-mode="chemins">Chemins</button>
+        </div>
+        <div class="row">
+          <button id="btnSegGpx" class="primary big">📤 GPX de ce tronçon</button>
+        </div>
+        <div id="segGrid" class="segGrid"></div>
+        <p class="hint">Depuis ta position GPS (ou la simulation) jusqu’à la balise choisie. Les balises déjà pointées sont grisées.</p>
+      </div>
+    </section>
+  </main>
+
+  <div id="express" class="express hidden">
+    <div id="exStep" class="exStep"></div>
+    <button id="exGo" class="exGo"></button>
+  </div>
+  <nav id="tabs">
+    <button data-tab="zone">1 Zone</button>
+    <button data-tab="calage">2 Calage</button>
+    <button data-tab="balises">3 Balises</button>
+    <button data-tab="plan">4 Plan</button>
+    <button data-tab="course">5 Course</button>
+    <button data-tab="troncon">6 Tronçon</button>
+  </nav>
+
+  <div id="hidden" style="display:none">
+    <div id="geomap" class="map"></div>
+    <div id="photomap" class="map"></div>
+  </div>
+  <div id="toast"></div>
+  <div id="busy" class="hidden"><div class="spinner"></div><div id="busyText"></div></div>
+
+  <script src="leaflet.js"></script>
+  <script type="module" src="app.js"></script>
+</body>
+</html>
+
