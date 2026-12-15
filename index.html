@@ -1,0 +1,87 @@
+<!doctype html><html lang="fr"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>OrientaPilot • Démo</title>
+<style>
+*{box-sizing:border-box}body{margin:auto;max-width:1120px;padding:3vw;background:#091518;color:#ecf6f1;font:16px system-ui}header,section,.row{display:flex;align-items:center;justify-content:space-between;gap:10px}header{margin-bottom:24px}b{font-size:23px;letter-spacing:-1px}em,strong{color:#c4fa68;font-style:normal}small,label{color:#a7bebb;font-size:13px}main{display:grid;grid-template-columns:1.75fr 1fr;gap:18px}article,aside{background:#122529;border:1px solid #264145;border-radius:22px;overflow:hidden}aside,section{padding:18px}svg{width:100%;display:block;background:#193933}button,input,select{font:inherit;color:inherit;background:#203c40;border:none;border-radius:11px;padding:12px;cursor:pointer}button:hover{filter:brightness(1.2)}button{font-weight:650}input{width:100%;margin-top:5px}label{flex:1}h1{font-size:27px;margin:6px 0 20px}p{line-height:1.6}#go{background:#c4fa68;color:#183122;width:100%;margin:16px 0}#stats{margin:18px 0;padding:16px 0;border-block:1px solid #355052}#stats b{display:block}#route{color:#c4fa68;font-weight:650}#info{color:#f9c785}svg text{font:bold 15px system-ui;text-anchor:middle;fill:white}g{cursor:pointer}footer{margin-top:18px} @media(max-width:740px){main{display:block}aside{margin-top:12px}header{margin:6px 0 14px}section{padding:12px}h1{font-size:22px;margin-bottom:10px}#stats{margin:12px 0;padding:10px 0}}
+</style>
+<header><b><em>◈</em> Orienta<em>Pilot</em></b><small>DÉMO • CARTE FICTIVE</small></header>
+<main><article><section><b>Petit Poucet</b><button onclick="reset()">Recommencer</button></section><svg viewBox="0 0 600 510" id="map"></svg><section><small><em>━</em> Parcours proposé</small><small>○ Balise • touche pour inspecter</small></section></article>
+<aside><small>MÉGALO’NIGHT &nbsp; / &nbsp; SIMULATION</small><h1>Plan de course</h1>
+<div class="row"><label>Reste (min)<input type=number min=0 max=600 id="budget" value=180></label><label>Marge (min)<input type=number min=5 id="reserve" value=15></label><label>Min/km<input type=number min=1 id="pace" value=10></label></div>
+<div class="row" id="stats"></div><small id="info"></small><p id="route"></p><div id="focus"></div>
+<button id="go" onclick="visit()">Pointer</button><div class="row"><button id="back" onclick="home=!home;draw()">Retour direct</button><button onclick="downloadGPX()">GPX ↓</button></div>
+</aside></main><footer><small>Entraînement uniquement • 1 min par poste. Le temps simulé avance à chaque pointage. Les segments en forêt prennent 50 % de temps en plus. Trace fictive à ne pas suivre sur le terrain.</small></footer>
+<script>
+function dist(a,b){return 111195*Math.hypot(a.lat-b.lat,(a.lon-b.lon)*Math.cos((a.lat+b.lat)*Math.PI/360))}
+function project([a,b,c],p){
+ const det=(u,v)=>(u.x-a.x)*(v.y-a.y)-(u.y-a.y)*(v.x-a.x)
+ let d=det(b,c)
+ if(Math.abs(d)<.04)throw Error('Écarte les trois repères et évite de les aligner.')
+ let geo={}
+ for(let k of ['lat','lon'])geo[k]=a[k]+((b[k]-a[k])*det(p,c)+(c[k]-a[k])*det(b,p))/d
+ return geo
+}
+function solve(nodes,edges,start,budget,pace,back){
+ let ids=nodes.map((_,i)=>i),cost=ids.map(i=>ids.map(j=>i===j?0:Infinity)),next=ids.map(()=>ids.slice())
+ for(let [i,j,f] of edges)cost[i][j]=cost[j][i]=dist(nodes[i],nodes[j])*pace*f/1000
+ for(let k of ids)for(let i of ids)for(let j of ids){
+ let t=cost[i][k]+cost[k][j]
+ if(t<cost[i][j]){cost[i][j]=t;next[i][j]=next[i][k]}}
+ if(!isFinite(cost[start][0]))throw Error('Retour impossible • relie ce point au départ.')
+ let best={score:-1}
+ for(let power of [0,.5,1,1.5,2]){
+ let stops=[start,0],time=cost[start][0],score=0
+ while(!back){
+ let pick=null,rank=0
+ for(let i of ids){
+ let n=nodes[i]
+ if(!n.pts||n.done||stops.includes(i))continue
+ for(let j=1;j<stops.length;j++){
+ let a=stops[j-1],b=stops[j],extra=cost[a][i]+cost[i][b]-cost[a][b]+1
+ let r=n.pts/extra**power
+ if(time+extra<=budget&&r>rank){rank=r;pick={i,j,extra}}}}
+ if(!pick)break
+ stops.splice(pick.j,0,pick.i);time+=pick.extra;score+=nodes[pick.i].pts}
+ if(score>best.score||score===best.score&&time<best.time)best={score,time,stops}}
+ let path=[start],i=start
+ for(let j of best.stops)while(i!==j){i=next[i][j];path.push(i)}
+ return {...best,path,late:best.time>budget}
+}
+function gpx(nodes,r){
+ let tag=(i,k)=>'<'+k+' lat="'+nodes[i].lat+'" lon="'+nodes[i].lon+'"><name>'+nodes[i].name+'</name></'+k+'>'
+ return '<?xml version="1.0" encoding="UTF-8"?><gpx version="1.1" creator="OrientaPilot" xmlns="http://www.topografix.com/GPX/1/1">'+[...new Set(r.stops)].map(i=>tag(i,'wpt')).join('')+'<trk><name>OrientaPilot</name><trkseg>'+r.path.map(i=>tag(i,'trkpt')).join('')+'</trkseg></trk></gpx>'
+}
+const el=id=>document.getElementById(id)
+let nodes=[[287,459,0],[120,402,20],[65,276,30],[128,128,40],[264,67,50],[420,96,20],[534,170,60],[491,322,30],[408,425,20],[224,310,40],[314,197,30],[369,328,50],[53,57,70],[551,438,60]].map(([x,y,pts],i)=>({x,y,pts,name:i?String(30+i):'D',lat:47-y*.00012,lon:1+x*.000176}))
+let edges=[[0,1],[1,2],[2,3],[3,4],[4,5],[5,6],[6,7],[7,8],[8,0],[0,9],[9,2],[9,10],[10,5],[10,11],[11,7],[11,8],[3,12],[7,13],[1,9,1.5],[3,10,1.5],[9,11,1.5]].map(([i,j,f=1])=>[i,j,f])
+let start=0,home=false,r,selected,earned=0
+function reset(){start=earned=0;home=false;nodes.forEach(n=>n.done=false);el('budget').value=180;el('reserve').value=15;el('pace').value=10;draw()}
+function draw(){
+ let mins=+el('budget').value,margin=+el('reserve').value,pace=+el('pace').value
+ if(mins<0||!el('budget').value||margin<5||pace<1){el('info').textContent='Vérifie les champs • marge minimale 5 min';el('go').disabled=true;r=null;return}
+ r=solve(nodes,edges,start,mins-margin,pace,home)
+ let xy=i=>nodes[i].x+','+nodes[i].y
+ let art='<path fill="#102f32" d="M0 0H330L215 154 195 253 0 350Z M600 230L398 383 325 510H600Z"/>'
+ for(let i=0;i<34;i++)art+='<path d="M-20 '+(i*22-120)+' q150 -103 255 0 t400 -40" stroke="#52816a" opacity=".32" fill="none"/>'
+ art+='<path d="M342 -10 Q220 155 319 255 T280 530" fill="none" stroke="#327990" stroke-width="13"/><text x="559" y="36">↑ N</text>'
+ for(let [i,j,f] of edges)art+='<polyline points="'+xy(i)+' '+xy(j)+'" stroke="#90a99b" stroke-width="4" stroke-dasharray="'+(f>1?'5 7':'none')+'"/>'
+ art+='<polyline points="'+r.path.map(xy).join(' ')+'" fill="none" stroke="#c4fa68" stroke-width="7" stroke-linejoin="round"/>'
+ nodes.forEach((n,i)=>art+='<g onclick="inspect('+i+')" transform="translate('+n.x+' '+n.y+')"><circle r="20" fill="'+(i===start?'#be5629':n.done?'#427064':'#10252a')+'" stroke="'+(r.stops.includes(i)?'#c4fa68':'#94aaa8')+'" stroke-width="3"/><text y="5">'+(n.done&&i!==start?'✓':n.name)+'</text></g>')
+ el('map').innerHTML=art
+ el('stats').innerHTML=[[earned,'Acquis'],[r.score,'À gagner'],[Math.ceil(r.time)+'′','Avec retour']].map(([v,k])=>'<div><b>'+v+'</b><small>'+k+'</small></div>').join('')
+ el('info').textContent=r.late?'⚠ Retour urgent • marge compromise':'Réserve à l’arrivée ≈ '+Math.floor(mins-r.time)+' min'
+ el('route').textContent=r.stops.map(i=>nodes[i].name).join(' → ')
+ el('back').textContent=home?'Replanifier':'Retour direct'
+ el('go').disabled=r.path.length<2
+ el('go').textContent=r.path.length<2?'Au départ • fin du circuit':r.stops[1]?'Pointer la '+nodes[r.stops[1]].name+'  →':'Simuler l’arrivée'
+ inspect(r.stops[1])
+}
+function inspect(i){let n=nodes[i];el('focus').textContent=i?'Balise '+n.name+' · '+n.pts+' pts'+(n.done?' · visitée':''):'Départ et arrivée'}
+function visit(){
+ if(!r)return
+ let j=r.stops[1],t=solve(nodes,edges.map(e=>e),start,0,+el('pace').value,true).time
+ if(j){let end=r.path.indexOf(j);t=1;for(let k=1;k<=end;k++){let a=r.path[k-1],b=r.path[k];t+=dist(nodes[a],nodes[b])*edges.find(([x,y])=>x===a&&y===b||x===b&&y===a)[2]*+el('pace').value/1000}
+ earned+=nodes[j].pts;nodes[j].done=true}
+ start=j;el('budget').value=Math.max(0,+el('budget').value-Math.ceil(t));draw()
+}
+function downloadGPX(){if(!r||r.path.length<2)return alert('Aucune trace');let a=document.createElement('a');a.href=URL.createObjectURL(new Blob([gpx(nodes,r)],{type:'application/gpx+xml'}));a.download='DEMO-fictive.gpx';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),3000)}
+document.querySelectorAll('input').forEach(e=>e.oninput=draw);draw()
+</script></html>
