@@ -39,13 +39,17 @@ function degrees([x,y]){
 }
 const gap=(a,b)=>Math.hypot(a[0]-b[0],a[1]-b[1])
 function fit(pairs,delta=[0,0,0,0]){
- const [[a,b,A,B],[c,d,E,F]]=pairs
+ delta=delta||[0,0,0,0]
+ const k=delta[4]||0,H=delta[5]||1
+ const straighten=([i,j,...q])=>[(i-.5)/(1+k*j/H),j*(1+k/2)/(1+k*j/H),...q]
+ const restore=([i,j])=>{let y=j/(1+k/2-k*j/H);return [.5+i*(1+k*y/H),y]}
+ const [[a,b,A,B],[c,d,E,F]]=pairs.map(straighten)
  const r=Math.hypot(c-a,d-b),dist=Math.hypot(E-A,F-B)
  if(r<.12||dist<100)throw Error('Écarte les intersections de 100 m minimum et de 12 % de la largeur.')
  const scale=dist/r*Math.exp(delta[3]),angle=Math.atan2(F-B,E-A)+Math.atan2(d-b,c-a)+delta[2]
  const u=scale*Math.cos(angle),v=scale*Math.sin(angle),X=(A+E)/2+delta[0],Y=(B+F)/2+delta[1],x=(a+c)/2,y=(b+d)/2
- const world=([i,j])=>[X+u*(i-x)+v*(j-y),Y+v*(i-x)-u*(j-y)]
- const photo=([i,j])=>[x+(u*(i-X)+v*(j-Y))/scale**2,y+(v*(i-X)-u*(j-Y))/scale**2]
+ const world=p=>{let [i,j]=straighten(p);return [X+u*(i-x)+v*(j-y),Y+v*(i-x)-u*(j-y)]}
+ const photo=([i,j])=>restore([x+(u*(i-X)+v*(j-Y))/scale**2,y+(v*(i-X)-u*(j-Y))/scale**2])
  const errors=pairs.map(p=>gap(world(p),p.slice(2)))
  return {world,photo,errors,scale,dist}
 }
@@ -81,12 +85,14 @@ function refine(pairs,roads,buf,w,h){
  sum+=Math.min(m,25)}
  return sum/set.length
  }
- const zero=[0,0,0,0],train=d=>loss(d,sets[0]),check=d=>loss(d,sets[1])
+ const zero=[0,0,0,0,0,h/w],train=d=>loss(d,sets[0]),check=d=>loss(d,sets[1])
  let best=zero,cost=train(best)
  function test(d){let c=train(d);if(c<cost){best=d;cost=c}}
- for(let x=-24;x<=24;x+=6)for(let y=-24;y<=24;y+=6)test([x,y,0,0])
- for(let step of [12,6,3,1.5,.75])for(let r=0;r<4;r++)for(let j=0;j<4;j++){
- const z=best.slice();for(let sign of [-1,1]){let d=z.slice();d[j]+=step*sign/(j<2?1:base.scale*.45);if(Math.abs(d[2])<.045&&Math.abs(d[3])<.04)test(d)}
+ for(let j=-14;j<=14;j++)test([0,0,0,0,j/100,h/w])
+ const startK=best[4]
+ for(let x=-24;x<=24;x+=6)for(let y=-24;y<=24;y+=6){test([x,y,0,0,startK,h/w]);test([x,y,0,0,0,h/w])}
+ for(let step of [12,6,3,1.5,.75])for(let r=0;r<4;r++)for(let j=0;j<5;j++){
+ const z=best.slice();for(let sign of [-1,1]){let d=z.slice();d[j]+=step*sign/(j<2?1:base.scale*(j===4?.18:.45));if(Math.abs(d[4])<=.16&&Math.abs(d[2])<.045&&Math.abs(d[3])<.04)test(d)}
  }
  let before=check(zero),after=check(best)
  return {delta:best,before,after,ok:after<before*.9&&after<10&&cost<train(zero)*.92&&isFinite(before)}
@@ -236,7 +242,7 @@ function picker(prepare=false){
  click('less',()=>{level=Math.max(9,level-1);paint()});click('plus',()=>{level=Math.min(18,level+1);paint()})
  click('here',()=>navigator.geolocation.getCurrentPosition(p=>{center=[p.coords.latitude,p.coords.longitude];level=16;if(el('base'))paint()},()=>flash('Position indisponible'),{enableHighAccuracy:true}))
  click('back',()=>prepare?landing():edit())
- el('coord').title='Saisir les coordonnées';click('coord',()=>{let q=prompt('Latitude longitude, décimales avec point',center.join(' '));if(!q)return;let a=q.trim().split(/[,; ]+/).map(Number);if(a.length===2&&a[0]>41&&a[0]<52&&a[1]>-6&&a[1]<10){center=a;paint()}})
+ el('coord').title='Saisir les coordonnées';click('coord',async()=>{let q=(await answer('Coordonnées IGN',[['Latitude longitude',center.join(' '),'text']]))?.[0];if(!q)return;let a=q.trim().split(/[,; ]+/).map(Number);if(a.length===2&&a[0]>41&&a[0]<52&&a[1]>-6&&a[1]<10){center=a;paint()}})
  click('pair',async()=>{
  if(prepare){el('pair').disabled=true;el('roadStatus').textContent='Chargement…';await fetchRoads(center);if(el('pair')){el('pair').disabled=false;el('roadStatus').textContent=roadNote}return}
  const q=[...pairPoint,...lambert(...center)],next=D.pairs.slice(0,2).concat([q])
@@ -310,24 +316,41 @@ function marks(){
  if(f&&overlay)line=roadData.map(r=>'<polyline points="'+r.map(q=>f.photo(q).map(x=>Math.round(x*400)).join(',')).join(' ')+'" stroke="#006cff" stroke-width="1.5" opacity=".8" fill="none"/>').join('')
  v.innerHTML=line+guesses.map(([x,y])=>'<circle cx="'+400*x+'" cy="'+400*y+'" r="7" stroke="#ffdb49" stroke-width="1.8" fill="none"/>').join('')+renderNet([],null,true).split('>').slice(1).join('>').replace('</svg>','')+D.pairs.map(([x,y],i)=>'<circle cx="'+400*x+'" cy="'+400*y+'" r="7" stroke="#fff" fill="#074cdc"/><text x="'+400*x+'" y="'+(400*y+4)+'" fill="white" text-anchor="middle" font-size="11">'+(i===2?'?':i+1)+'</text>').join('')
 }
+function preset24(){
+ popup('Photo de 2024','<p>Réservé au cliché WhatsApp Petit Poucet, portrait avec un pli au milieu et le logo en bas. Ne pas utiliser pour une autre photo, même du même parcours.</p><p>Deux carrefours IGN et une correction de perspective estimée avec le Y. Les cercles de contrôle restent à vérifier.</p>'+btn('setRef','Appliquer à ce cliché','cta'))
+ click('setRef',()=>{
+ modal.close();record()
+ D.pairs=[[910,248,47.25456,.462062],[685,1457,47.225161,.454702],[648,1224,47.23046,.45324]].map(([x,y,a,b])=>[x/1204,y/1204,...lambert(a,b)])
+ D.adjust=[0,0,0,0,.105,1600/1204];D.approved=false;tool='start';persist();edit()
+ flash('Calage 2024 approximatif. Contrôle les axes bleus avant de poursuivre.')
+ })
+}
+async function askUser(message){return !!await answer(message,[])}
+function answer(title,fields){
+ return new Promise(resolve=>{
+ popup(title,fields.map(([title,value,type],i)=>'<label style="display:block">'+title+'<input id="entry'+i+'" type="'+type+'" value="'+value+'"></label>').join('')+btn('saveEntry','Valider','cta'))
+ modal.onclose=()=>{modal.onclose=null;resolve(null)}
+ click('saveEntry',()=>{let values=fields.map((_,i)=>el('entry'+i).value);modal.onclose=null;modal.close();resolve(values)})
+ })
+}
 function edit(){
  mode='edit';document.body.className='';let f=alignment();if(f&&tool==='match'&&D.pairs.length===2)tool=D.points.length?'pin':'start'
  if(f)D.points.forEach(p=>p.xy=f.world(p.uv))
  if(!demo&&!f)tool='match'
  const options=f?{start:'Départ',pin:'Balise',bend:'Virage',road:'Chemin',wood:'Forêt',match:'Contrôle'}:{match:'Calage'}
  const hints={start:'Place le départ commun à l’arrivée.',pin:'Touche le centre de la balise. Touche un poste existant pour le modifier.',bend:'Ajoute les virages et bifurcations avant de relier les points.',road:'Relie deux points successifs par chemin autorisé. Retouche le dernier pour arrêter.',wood:'Relie les points traversables en forêt. Temps × 1,6. Aucun obstacle détecté automatiquement.',match:f?'Facultatif · choisis un troisième carrefour indépendant pour mesurer l’erreur.':D.pairs.length?'2 / 2 · Choisis un carrefour éloigné du premier.':'1 / 2 · Touche un carrefour net sur la photo prise bien à plat.'}
- root.innerHTML=heading5('Accueil')+'<h1>Vérifier la carte</h1>'+(demo?'<div class="map">'+renderNet([],null,true)+'</div><div class="line"><h2>5 balises</h2><span class="demo">Circuit fictif</span></div><p>Les points violets sont les balises. Les petits points matérialisent les changements de direction.</p>':'<p id="hint">'+hints[tool]+'</p><div class="viewport" id="port"><div id="chart"><img id="photo"><svg id="ink" viewBox="0 0 400 '+D.ratio*400+'"></svg></div></div><div class="row">'+btn('out','−')+btn('in','+')+btn('undo','Annuler')+btn('change','Photo')+'</div><div class="chip">'+Object.entries(options).map(([k,t])=>btn('opt'+k,t,tool===k?'active':'')).join('')+'</div>'+(f?'<div class="line"><b>'+D.points.filter(p=>p.value).length+' balises · '+D.links.length+' liens</b>'+btn('improve','Affiner les axes')+'</div><p>'+(D.adjust?'Correction appliquée':'2 repères · '+Math.round(f.dist)+' m entre eux')+' · '+(D.pairs[2]?'contrôle à '+Math.round(f.errors[2])+' m':'précision non vérifiée')+'</p><div class="row">'+btn('layer',overlay?'Masquer les axes':'Voir les axes')+btn('clear','Recaler')+'</div>'+btn('detect','Repérer les cercles violets'):''))+
+ root.innerHTML=heading5('Accueil')+'<h1>Vérifier la carte</h1>'+(demo?'<div class="map">'+renderNet([],null,true)+'</div><div class="line"><h2>5 balises</h2><span class="demo">Circuit fictif</span></div><p>Les points violets sont les balises. Les petits points matérialisent les changements de direction.</p>':'<p id="hint">'+hints[tool]+'</p><div class="viewport" id="port"><div id="chart"><img id="photo"><svg id="ink" viewBox="0 0 400 '+D.ratio*400+'"></svg></div></div><div class="row">'+btn('out','−')+btn('in','+')+btn('undo','Annuler')+btn('change','Photo')+'</div>'+(!f&&Math.abs(D.ratio-1600/1204)<.008?btn('ref24','Utiliser mon cliché Petit Poucet 2024'):'')+'<div class="chip">'+Object.entries(options).map(([k,t])=>btn('opt'+k,t,tool===k?'active':'')).join('')+'</div>'+(f?'<div class="line"><b>'+D.points.filter(p=>p.value).length+' balises · '+D.links.length+' liens</b>'+btn('improve','Affiner les axes')+'</div><p>'+(D.adjust?'Correction appliquée':'2 repères · '+Math.round(f.dist)+' m entre eux')+' · '+(D.pairs[2]?'contrôle à '+Math.round(f.errors[2])+' m sur un point':'précision non vérifiée')+'</p><div class="row">'+btn('layer',overlay?'Masquer les axes':'Voir les axes')+btn('clear','Recaler')+'</div>'+btn('detect','Repérer les cercles violets'):''))+
  btn('continue','Vérifier le circuit','cta')
  click('back',landing);click('continue',()=>{if(!demo&&(!f||!D.points.length||!D.links.length))return flash('Place le départ, les balises puis relie-les.');if(f&&f.errors[2]>25)return flash('Écart supérieur à 25 m. Recale la photo.');settings()})
  if(demo)return
- let img=el('photo'),port=el('port');img.src=photo;el('chart').style.width=zoom*100+'%';marks()
+ if(el('ref24'))click('ref24',preset24);let img=el('photo'),port=el('port');img.src=photo;el('chart').style.width=zoom*100+'%';marks()
  function magnify(x){let mid=[(port.scrollLeft+port.clientWidth/2)/zoom,(port.scrollTop+port.clientHeight/2)/zoom];zoom=Math.max(1,Math.min(8,zoom*x));el('chart').style.width=zoom*100+'%';port.scrollTo(mid[0]*zoom-port.clientWidth/2,mid[1]*zoom-port.clientHeight/2)}
  click('out',()=>magnify(.5));click('in',()=>magnify(2));click('change',()=>el('file').click())
  click('undo',()=>{origin=null;if(undo.length){D=JSON.parse(undo.pop());persist();edit()}else flash('Aucune action à annuler')})
  for(let k in options)click('opt'+k,()=>{tool=k;origin=null;el('hint').textContent=hints[k];document.querySelectorAll('.chip button').forEach(b=>b.classList.toggle('active',b.id==='opt'+k));marks()})
  if(f){
  click('detect',()=>{try{guesses=circles(img);marks();el('hint').textContent=guesses.length+' cercles possibles en jaune. Place le départ, puis touche Balise et confirme chaque centre.'}catch(e){flash(e.message)}});click('layer',()=>{overlay=!overlay;edit()})
- click('clear',()=>{if(confirm('Reprendre les deux repères en conservant les points de la photo ?')){record();D.pairs=[];D.adjust=null;D.approved=false;persist();edit()}})
+ click('clear',async()=>{if(await askUser('Reprendre les deux repères en conservant les points de la photo ?')){record();D.pairs=[];D.adjust=null;D.approved=false;persist();edit()}})
  click('improve',async()=>{
  const active=D;el('improve').disabled=true;el('improve').textContent='Analyse…'
  try{
@@ -337,14 +360,14 @@ function edit(){
  const c=document.createElement('canvas'),w=c.width=1500,h=c.height=Math.round(w*D.ratio),ctx=c.getContext('2d');ctx.drawImage(img,0,0,w,h)
  let a=refine(D.pairs,roadData,field(ctx.getImageData(0,0,w,h).data,w,h),w,h)
  overlay=true;marks()
- let f2=fit(D.pairs,a.delta);if(D.pairs[2]&&f2.errors[2]>base.errors[2]+1)a.ok=false
+ let f2=fit(D.pairs,a.delta);if(D.pairs[2]&&f2.errors[2]>f.errors[2]+1)a.ok=false
  popup('Comparaison des axes','<p>Distance moyenne aux traits sombres sur les routes de contrôle, plafonnée à 25 m. Ce score ne mesure pas la précision GPS.</p><h2>'+a.before.toFixed(1)+' → '+a.after.toFixed(1)+' m</h2><p>'+(a.ok?'Proposition à vérifier sur la photo.':'Gain insuffisant. Les repères manuels restent disponibles.')+'</p>'+(a.ok?btn('apply','Essayer la correction'):'')+btn('raw','Revenir aux deux repères'))
  const change=d=>{record();D.adjust=d;D.approved=false;persist();modal.close();edit()}
  if(a.ok)click('apply',()=>change(a.delta));click('raw',()=>change(null))
  }catch(err){flash(err.message)}finally{if(el('improve')){el('improve').disabled=false;el('improve').textContent='Affiner les axes'}}
  })
  }
- img.onclick=e=>{
+ img.onclick=async e=>{
  let box=img.getBoundingClientRect(),uv=[(e.clientX-box.left)/box.width,(e.clientY-box.top)/box.width]
  if(tool==='match'){pairPoint=uv;return picker()}
  if(tool==='pin'){let match=guesses.find(p=>gap(p,uv)*box.width<16);if(match)uv=match}
@@ -358,8 +381,8 @@ function edit(){
  let label='',value=0
  if(tool==='pin'){
  if(i===0)return flash('Départ déjà placé.')
- let q=prompt('Numéro de la balise',D.points[i]?.label||'');if(!q||!/^\d{1,4}$/.test(q)||D.points.some((p,j)=>j!==i&&p.label===q))return flash('Numéro unique requis.')
- label=q;value=Number(prompt('Valeur en points',D.points[i]?.value||1));if(!Number.isInteger(value)||value<1||value>999)return flash('Valeur invalide')
+ const vals=await answer('Vérifier la balise',[['Numéro',D.points[i]?.label||'','number'],['Points',D.points[i]?.value||1,'number']]);if(!vals)return;let q=vals[0];if(!q||!/^\d{1,4}$/.test(q)||D.points.some((p,j)=>j!==i&&p.label===q))return flash('Numéro unique requis.')
+ label=q;value=Number(vals[1]);if(!Number.isInteger(value)||value<1||value>999)return flash('Valeur invalide')
  }else if(tool==='start'){i=0;label='D'}else if(i>=0)return
  record();guesses=guesses.filter(p=>gap(p,uv)>.012);D.points[i<0?D.points.length:i]={uv,xy:f.world(uv),label,value}
  }
@@ -367,7 +390,7 @@ function edit(){
  }
 }
 el('file').onchange=async e=>{
- const file=e.target.files[0];e.target.value='';if(!file||photo&&!confirm('Remplacer la carte et son circuit ?'))return
+ const file=e.target.files[0];e.target.value='';if(!file||photo&&!await askUser('Remplacer la carte et son circuit ?'))return
  try{
  const bmp=await createImageBitmap(file),c=document.createElement('canvas'),k=Math.min(1,3000/Math.max(bmp.width,bmp.height));c.width=bmp.width*k;c.height=bmp.height*k
  c.getContext('2d').drawImage(bmp,0,0,c.width,c.height);bmp.close()
@@ -402,7 +425,7 @@ function settings(){
 }
 let lastAlert='',watchView=false
 function alertUser(t){if(demo||lastAlert===t)return;lastAlert=t;navigator.vibrate?.([180,80,180]);if(sessionStorage.getItem('OP5-watch'))navigator.serviceWorker.ready.then(r=>r.showNotification(t,{tag:'op5',vibrate:[180,80,180]})).catch(()=>{})}
-function returnFromLeg(leg){
+async function returnFromLeg(leg){
  const seq=leg.seq
  let p=fresh()?fix.xy:D.points[D.at].xy
  if(demo){let u=phase;p=D.points[D.at].xy;for(let i=1;i<seq.length;i++){let b=D.points[seq[i]].xy,d=gap(p,b);if(u<=d){p=p.map((v,k)=>v+(b[k]-v)*u/(d||1));break}p=b;u-=d}}
@@ -411,7 +434,7 @@ function returnFromLeg(leg){
  let a=D.points[seq[j-1]].xy,b=D.points[seq[j]].xy,v=b.map((x,k)=>x-a[k]),t=Math.min(1,Math.max(0,((p[0]-a[0])*v[0]+(p[1]-a[1])*v[1])/(gap(a,b)**2||1))),q=a.map((x,k)=>x+t*v[k])
  if(!best||gap(p,q)<best.err)best={q,err:gap(p,q),a:seq[j-1],b:seq[j]}
  }
- if(!best||best.err>40||(!demo&&!fresh())){if(!confirm('Position trop incertaine. Calculer le retour depuis le dernier poste déclaré ?'))return false;return D.at!==0}
+ if(!best||best.err>40||(!demo&&!fresh())){if(!await askUser('Position trop incertaine. Calculer le retour depuis le dernier poste déclaré ?'))return false;return D.at!==0}
  let {q,a,b}=best
  if(gap(q,D.points[0].xy)<5){flash('Tu es près du départ.');return false}
  let index=D.points.length,coeff=D.links.find(([i,j])=>i===a&&j===b||i===b&&j===a)[2]
@@ -429,13 +452,13 @@ function race(){
  el('rain').setAttribute('aria-label','Verrouiller sous la pluie');click('rain',()=>lock(true))
  let wide=false
  click('recenter',()=>{if(demo){D.spent+=Math.min(100,leg.len-phase)*leg.time/leg.len;phase=Math.min(leg.len,phase+100)}else wide=!wide;tick()})
- hold('ret',1000,()=>{if(!home&&!returnFromLeg(leg))return;D.returning=!home;phase=0;persist();race()})
- hold('hit',750,()=>{if(home){if(confirm('Confirmer ton arrivée et arrêter le chrono ?'))finish();return}historyStep=JSON.stringify(D);if(demo)D.spent+=Math.max(0,1-phase/leg.len)*leg.time+D.stop;D.at=id;t.done=true;phase=0;persist();race();flash('Balise '+t.label+' validée · annulation dans Menu')})
+ hold('ret',1000,async()=>{if(!home&&!await returnFromLeg(leg))return;D.returning=!home;phase=0;persist();race()})
+ hold('hit',750,async()=>{if(home){if(await askUser('Confirmer ton arrivée et arrêter le chrono ?'))finish();return}historyStep=JSON.stringify(D);if(demo)D.spent+=Math.max(0,1-phase/leg.len)*leg.time+D.stop;D.at=id;t.done=true;phase=0;persist();race();flash('Balise '+t.label+' validée · annulation dans Menu')})
  click('watch',()=>{popup('Aperçu au poignet','<div id="watchFace">'+arrow.replace('navArrow','miniArrow')+'<h2>'+(home?'Retour':t.label)+'</h2><strong id="miniDist"></strong></div><p>Simulation sur le téléphone. La Pixel Watch reçoit uniquement les notifications relayées.</p>');tick()})
  click('options',()=>{popup('Course en cours',btn('resume','Continuer')+btn('cancelHit','Annuler le dernier pointage')+btn('leave',demo?'Quitter l’essai':'Accueil · chrono maintenu')+btn('end','Terminer la course'))
  el('cancelHit').disabled=!historyStep
  click('resume',()=>modal.close());click('cancelHit',()=>{D=JSON.parse(historyStep);historyStep=null;phase=0;persist();modal.close();race()})
- click('leave',()=>{modal.close();phase=0;historyStep=null;landing()});click('end',()=>{if(confirm('Terminer le chrono ?')){modal.close();finish()}})})
+ click('leave',()=>{modal.close();phase=0;historyStep=null;landing()});click('end',async()=>{modal.close();if(await askUser('Terminer le chrono ?'))finish()})})
  function tick(){
  if(mode!=='race')return
  let from=D.points[D.at].xy,at=from
@@ -466,6 +489,6 @@ function finish(){
 ;(async()=>{
  try{photo=await photoDB()||'';saved=JSON.parse(localStorage.getItem('OP5-course'));const data=JSON.parse(localStorage.getItem('OP5-lines'));if(data){roadData=data.list;center=data.ll}}catch{}
  landing()
- if('serviceWorker'in navigator)try{await navigator.serviceWorker.register('./sw.js');await navigator.serviceWorker.ready;cacheOK=!!await (await caches.open('op-night-503')).match('./index.html');if(mode==='setup')landing()}catch{}
+ if('serviceWorker'in navigator)try{await navigator.serviceWorker.register('./sw.js');await navigator.serviceWorker.ready;cacheOK=!!await (await caches.open('op-night-504')).match('./index.html');if(mode==='setup')landing()}catch{}
 })()
 </script></html>
